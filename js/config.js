@@ -163,6 +163,8 @@ window.CONFIG = {
    * ninja: Kopf mit Maske (Augenschlitz in skin-Farbe, schmale Augen mit Brauen), Stirnband
    *        (band) mit Knoten (knot) und zwei im Wind flatternden Bändern.
    *        accent type shuriken: Wurfstern mit Loch in der Mitte (Akzent-Typ für alle Skins).
+   * style: die ganze Schlange wird eigen gezeichnet (accent, tail usw. gelten dann nicht):
+   *   worm (Regenwurm), centipede (Menschenkette), train (Lok + Wagen), tape (Maßband mit Zahlen).
    */
   skins: [
     { id: 'mint',    name: 'Minze',      head: '#7cf29a', body: ['#2fa552', '#2fa552', '#34ad58', '#34ad58'], eye: '#0b2a14',
@@ -204,6 +206,18 @@ window.CONFIG = {
       accent: { type: 'shuriken', color: ['#c3cad6', '#9aa3b2'], rim: '#4a5160', every: 3, size: 0.27 },
       ninja: { band: '#d8344a', knot: '#a8202f', skin: '#e3bf94', pupil: '#14161c', brow: '#14161c' },
     },
+    // style: eigene Zeichnung der ganzen Schlange (body = Farbe für Trümmer bei Explosionen)
+    { id: 'worm', name: 'Regenwurm', style: 'worm', head: '#e0959b', body: ['#d27d85'], eye: '#5a2a30',
+      worm: { body: '#d27d85', rim: '#8e4a52', ring: 'rgba(110, 40, 50, 0.45)', saddle: '#e79a7c', tip: '#b85f68' } },
+    { id: 'centipede', name: 'Human Centipede', style: 'centipede', head: '#f1c9a5', body: ['#4f7cc4'], eye: '#2a1c12',
+      human: {
+        tones: ['#f1c9a5', '#d9a477', '#a8714a', '#e8b88f', '#7a4e30'],
+        hair: ['#2a1c12', '#5a3a1e', '#1a1a1a', '#c99a4a', '#8a3a1e'],
+        shirts: ['#4f7cc4', '#c45a4f', '#d9b24a', '#5fa86b', '#9b6bc4', '#e0e4ea'],
+        pants: ['#4a6a9a', '#7a5a3a', '#6b7280', '#5a7a5a'],
+      } },
+    { id: 'train', name: 'Zug', style: 'train', head: '#c0392b', body: ['#8a4b2a'], eye: '#111111' },
+    { id: 'tape', name: 'Maßband', style: 'tape', head: '#f2b705', body: ['#f2c94c'], eye: '#222222' },
   ],
 
   colors: {

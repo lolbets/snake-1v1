@@ -2349,10 +2349,354 @@
     g.restore();
   }
 
+  // ---------- Skins mit eigener Zeichnung (skin.style) ----------
+
+  /**
+   * Lage von Segment i: Mittelpunkt, Richtung nach vorn (f, zum Vorgänger bzw. Blickrichtung),
+   * nach hinten (b, zum Nachfolger) und Achse a von hinten nach vorn (in Kurven diagonal).
+   */
+  function segFrame(body, i, d) {
+    const c = body[i];
+    let fx = d.x, fy = d.y;
+    if (i > 0) {
+      const sx = stepSign(c.x, body[i - 1].x), sy = stepSign(c.y, body[i - 1].y);
+      if (sx || sy) { fx = sx; fy = sy; }
+    }
+    let bx = -fx, by = -fy;
+    if (i < body.length - 1) {
+      const nx = stepSign(c.x, body[i + 1].x), ny = stepSign(c.y, body[i + 1].y);
+      if ((nx || ny) && !(nx === fx && ny === fy)) { bx = nx; by = ny; }
+    }
+    let ax = fx - bx, ay = fy - by;
+    const l = Math.hypot(ax, ay) || 1;
+    ax /= l; ay /= l;
+    return {
+      cx: c.x * CELL + CELL / 2, cy: c.y * CELL + CELL / 2,
+      fx, fy, bx, by, ax, ay, px: -ay, py: ax, corner: fx !== -bx || fy !== -by,
+      // Punkt: kf Felder nach vorn, kb nach hinten, kp quer
+      at(kf, kb = 0, kp = 0) {
+        return [this.cx + (fx * kf + bx * kb + this.px * kp) * CELL, this.cy + (fy * kf + by * kb + this.py * kp) * CELL];
+      },
+    };
+  }
+
+  /** Pseudo-Zufall 0..1, fest pro Zahl (z. B. Wagentyp pro Position im Zug). */
+  const hash01 = (n) => (Math.imul(n + 0x9e37, 0x85ebca6b) >>> 8) % 1000 / 1000;
+
+  const line = (g, [x1, y1], [x2, y2]) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+  const disc = (g, [x, y], r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+
+  /** Pfad durch ein Segment: hintere Kante -> Mitte -> vordere Kante (kb/kf = Länge der Hälften). */
+  function segPath(g, fr, kb = 0.5, kf = 0.5) {
+    g.beginPath();
+    g.moveTo(...fr.at(0, kb));
+    g.lineTo(fr.cx, fr.cy);
+    g.lineTo(...fr.at(kf));
+  }
+
+  /** Regenwurm: rosa Schlauch mit Ringen, hellem Gürtel (Clitellum), zum Schwanz hin dünner, pulsiert. */
+  function paintWorm(g, body, d, skin, alive) {
+    const w = skin.worm, len = body.length, t = performance.now();
+    const frames = body.map((_, i) => segFrame(body, i, d));
+    const width = (i) => {
+      const taper = Math.min(1, (len - i) / 3.5);
+      const pulse = alive ? 1 + 0.07 * Math.sin(t / 140 - i * 0.9) : 1;
+      return CELL * (i === 0 ? 0.52 : 0.6 * (0.55 + 0.45 * taper)) * pulse;
+    };
+    const saddle = (i) => len >= 6 && (i === 3 || i === 4);
+    const ends = (i) => [i === len - 1 ? 0.22 : 0.5, i === 0 ? 0.2 : 0.5];
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const outline of [true, false]) {
+      for (let i = len - 1; i >= 0; i--) {
+        const extra = saddle(i) ? 2 : 0;
+        g.strokeStyle = outline ? w.rim : saddle(i) ? w.saddle : w.body;
+        g.lineWidth = width(i) + extra + (outline ? 2.5 : 0);
+        segPath(g, frames[i], ...ends(i));
+        g.stroke();
+      }
+    }
+    // Ringe quer zur Achse
+    g.strokeStyle = w.ring;
+    g.lineWidth = 1;
+    g.lineCap = 'butt';
+    frames.forEach((fr, i) => {
+      if (i === 0) return;
+      const r = width(i) * 0.45;
+      for (const k of fr.corner ? [0] : [-0.25, 0.25]) {
+        const mx = fr.cx + fr.ax * k * CELL, my = fr.cy + fr.ay * k * CELL;
+        line(g, [mx - fr.px * r, my - fr.py * r], [mx + fr.px * r, my + fr.py * r]);
+      }
+    });
+    // feuchter Glanz entlang des Rückens
+    g.strokeStyle = 'rgba(255, 225, 230, 0.35)';
+    g.lineCap = 'round';
+    frames.forEach((fr, i) => {
+      const off = width(i) * 0.2;
+      g.lineWidth = width(i) * 0.18;
+      g.save();
+      g.translate(fr.px * off, fr.py * off);
+      segPath(g, fr, ...ends(i).map((k) => k * 0.8));
+      g.stroke();
+      g.restore();
+    });
+    // dunklere Kopfspitze
+    g.fillStyle = w.tip;
+    disc(g, frames[0].at(0.2), CELL * 0.11);
+  }
+
+  /** Ein krabbelnder Mensch von oben: Kopf nach vorn (am Hintern des Vordermanns), Hintern nach hinten. */
+  function drawHuman(g, fr, i, skin, alive, lead) {
+    const h = skin.human, u = CELL;
+    const pick = (list, salt) => list[Math.floor(hash01(i * 7 + salt) * list.length)];
+    const tone = pick(h.tones, 1), hair = pick(h.hair, 2), shirt = pick(h.shirts, 3), pants = pick(h.pants, 4);
+    const swing = alive ? Math.sin(performance.now() / 110 + i * 1.4) * 0.08 : 0;
+    const add = ([x, y], kf, kb, kp) => [x + (fr.fx * kf + fr.bx * kb + fr.px * kp) * u, y + (fr.fy * kf + fr.by * kb + fr.py * kp) * u];
+    g.lineCap = 'round';
+    // Beine: Oberschenkel nach außen-hinten, Unterschenkel liegt flach nach hinten
+    g.strokeStyle = pants;
+    g.lineWidth = u * 0.11;
+    for (const s of [-1, 1]) {
+      const hip = fr.at(0, 0.24, 0.08 * s);
+      const knee = add(hip, 0, 0.1 - swing * s, 0.24 * s);
+      const foot = add(knee, 0, 0.14, -0.04 * s);
+      g.beginPath(); g.moveTo(...hip); g.lineTo(...knee); g.lineTo(...foot); g.stroke();
+    }
+    // Arme: nach vorn-außen, abwechselnd vor und zurück
+    g.strokeStyle = tone;
+    g.lineWidth = u * 0.085;
+    for (const s of [-1, 1]) {
+      const sh = fr.at(0.13, 0, 0.13 * s);
+      const elbow = add(sh, 0.04 + swing * s, 0, 0.14 * s);
+      const hand = add(elbow, 0.12 + swing * s, 0, 0.02 * s);
+      g.beginPath(); g.moveTo(...sh); g.lineTo(...elbow); g.lineTo(...hand); g.stroke();
+    }
+    const rotA = Math.atan2(fr.ay, fr.ax), rotB = Math.atan2(fr.by, fr.bx);
+    // Hintern
+    g.fillStyle = pants;
+    g.beginPath(); g.ellipse(...fr.at(0, 0.3), u * 0.14, u * 0.17, rotB, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    g.lineWidth = 1;
+    line(g, fr.at(0, 0.2), fr.at(0, 0.44));
+    // Oberkörper
+    g.fillStyle = shirt;
+    g.beginPath(); g.ellipse(...fr.at(0.05), u * 0.21, u * 0.17, rotA, 0, Math.PI * 2); g.fill();
+    // Kopf mit Haaren am Hinterkopf
+    const head = fr.at(0.38);
+    g.fillStyle = tone;
+    disc(g, head, u * 0.12);
+    const rotF = Math.atan2(fr.fy, fr.fx);
+    g.fillStyle = hair;
+    g.beginPath(); g.arc(...head, u * 0.12, rotF + Math.PI * 0.55, rotF + Math.PI * 1.45); g.closePath(); g.fill();
+    if (lead) {
+      g.fillStyle = skin.eye;
+      for (const s of [-1, 1]) disc(g, add(head, 0.06, 0, 0.055 * s), u * 0.025);
+    }
+  }
+
+  /** Menschenkette: von hinten nach vorn zeichnen, damit der Hintern über dem Kopf des Hintermanns liegt. */
+  function paintCentipede(g, body, d, skin, alive) {
+    for (let i = body.length - 1; i >= 0; i--) drawHuman(g, segFrame(body, i, d), i, skin, alive, i === 0);
+  }
+
+  /** Wagen im lokalen Rahmen (x = nach vorn), Mittelpunkt 0/0. */
+  function drawWagon(g, kind, L, W, i) {
+    const u = CELL;
+    switch (kind) {
+      case 'passenger': {
+        const colors = ['#2e6b4f', '#8e2f2f', '#2d4f8e'];
+        g.fillStyle = colors[Math.floor((i - 1) / 3) % colors.length];
+        rrect(g, -L / 2, -W / 2, L, W, 3); g.fill();
+        g.fillStyle = '#f6e7a1'; // Fenster an beiden Seiten
+        for (const s of [-1, 1]) for (const x of [-0.24, 0, 0.24]) g.fillRect(x * u - u * 0.06, s * (W / 2 - u * 0.06) - u * 0.035, u * 0.12, u * 0.07);
+        g.fillStyle = '#b8bcc4'; // Dach
+        rrect(g, -L / 2 + 2, -W * 0.24, L - 4, W * 0.48, 2); g.fill();
+        g.fillStyle = 'rgba(0, 0, 0, 0.25)';
+        g.fillRect(-u * 0.05, -W * 0.08, u * 0.1, W * 0.16); // Lüfter
+        break;
+      }
+      case 'box': {
+        g.fillStyle = '#8a4b2a';
+        rrect(g, -L / 2, -W / 2, L, W, 2); g.fill();
+        g.strokeStyle = 'rgba(0, 0, 0, 0.3)'; g.lineWidth = 1;
+        for (let x = -L / 2 + u * 0.13; x < L / 2 - 1; x += u * 0.13) line(g, [x, -W / 2 + 1], [x, W / 2 - 1]);
+        g.fillStyle = '#5a2f1a';
+        g.fillRect(-L / 2 + 1, -u * 0.04, L - 2, u * 0.08); // Laufsteg
+        break;
+      }
+      case 'coal': {
+        g.fillStyle = '#4a4f57';
+        rrect(g, -L / 2, -W / 2, L, W, 2); g.fill();
+        g.fillStyle = '#1b1d21';
+        g.fillRect(-L / 2 + 2, -W / 2 + 2, L - 4, W - 4);
+        for (const [x, y, r] of [[-0.2, -0.08, 0.1], [0.02, 0.07, 0.11], [0.2, -0.06, 0.1], [-0.12, 0.12, 0.07], [0.12, 0.13, 0.06]]) {
+          g.fillStyle = '#34373e'; disc(g, [x * u, y * u], r * u);
+          g.fillStyle = 'rgba(255, 255, 255, 0.18)'; disc(g, [x * u - r * u * 0.3, y * u - r * u * 0.3], r * u * 0.3);
+        }
+        break;
+      }
+      case 'tank': {
+        g.fillStyle = '#c9ced6';
+        rrect(g, -L / 2, -W * 0.42, L, W * 0.84, W * 0.42); g.fill();
+        g.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        g.fillRect(-L / 2 + 3, -W * 0.25, L - 6, W * 0.12); // Glanz
+        g.strokeStyle = '#8b929c'; g.lineWidth = 1;
+        for (const x of [-0.25, 0.25]) line(g, [x * u, -W * 0.42], [x * u, W * 0.42]);
+        g.fillStyle = '#8b929c'; disc(g, [0, 0], u * 0.09);
+        break;
+      }
+      case 'container': {
+        g.fillStyle = '#3a3f47';
+        rrect(g, -L / 2, -W / 2, L, W, 2); g.fill();
+        g.fillStyle = hash01(i * 13) < 0.5 ? '#d9772b' : '#2f7fc1';
+        g.fillRect(-L / 2 + 2, -W / 2 + 1, L - 4, W - 2);
+        g.strokeStyle = 'rgba(0, 0, 0, 0.25)'; g.lineWidth = 1;
+        for (const y of [-0.15, 0, 0.15]) line(g, [-L / 2 + 3, y * u], [L / 2 - 3, y * u]);
+        break;
+      }
+    }
+  }
+
+  /** Lokomotive von oben: Kessel mit Schornstein vorn, Führerhaus hinten, roter Schienenräumer. */
+  function drawLoco(g, fr, alive) {
+    const u = CELL;
+    g.save();
+    g.translate(fr.cx, fr.cy);
+    g.rotate(Math.atan2(fr.fy, fr.fx));
+    g.fillStyle = '#b8322a'; // Schienenräumer
+    g.beginPath(); g.moveTo(u * 0.38, -u * 0.32); g.lineTo(u * 0.52, 0); g.lineTo(u * 0.38, u * 0.32); g.closePath(); g.fill();
+    g.fillStyle = '#22262e'; // Fahrgestell
+    rrect(g, -u * 0.47, -u * 0.35, u * 0.88, u * 0.7, 3); g.fill();
+    g.fillStyle = '#2b3a52'; // Kessel
+    rrect(g, -u * 0.14, -u * 0.25, u * 0.56, u * 0.5, u * 0.12); g.fill();
+    g.strokeStyle = '#c9a24a'; g.lineWidth = 1.2;
+    for (const x of [0, 0.18]) line(g, [x * u, -u * 0.25], [x * u, u * 0.25]);
+    g.fillStyle = '#c9a24a'; disc(g, [u * 0.09, 0], u * 0.065); // Dampfdom
+    g.fillStyle = '#444'; disc(g, [u * 0.3, 0], u * 0.11); // Schornstein
+    g.fillStyle = '#0d0d0f'; disc(g, [u * 0.3, 0], u * 0.07);
+    g.fillStyle = alive ? '#ffe680' : '#7a7050'; disc(g, [u * 0.42, 0], u * 0.05); // Lampe
+    g.fillStyle = '#b8322a'; // Führerhaus-Dach
+    rrect(g, -u * 0.47, -u * 0.34, u * 0.32, u * 0.68, 2); g.fill();
+    g.fillStyle = 'rgba(255, 255, 255, 0.2)';
+    g.fillRect(-u * 0.45, -u * 0.32, u * 0.28, u * 0.08);
+    g.restore();
+  }
+
+  /** Zug: Lok vorn, dahinter Personen- und Güterwagen (in Gruppen gemischt), mit Kupplungen und Dampf. */
+  function paintTrain(g, body, d, skin, alive) {
+    const u = CELL;
+    for (let i = body.length - 1; i >= 1; i--) {
+      const fr = segFrame(body, i, d);
+      g.strokeStyle = '#7a828f'; g.lineWidth = 2.5; g.lineCap = 'butt';
+      line(g, fr.at(0.3), fr.at(0.5));
+      if (i < body.length - 1) line(g, fr.at(0, 0.3), fr.at(0, 0.5));
+      const freight = ['box', 'coal', 'tank', 'container'];
+      const kind = hash01(Math.floor((i - 1) / 3)) < 0.45 ? 'passenger' : freight[Math.floor(hash01(i * 31) * freight.length)];
+      g.save();
+      g.translate(fr.cx, fr.cy);
+      g.rotate(Math.atan2(fr.fy, fr.fx)); // in Kurven: kurzer Wagen in Fahrtrichtung
+      drawWagon(g, kind, u * (fr.corner ? 0.64 : 0.8), u * 0.64, i);
+      g.restore();
+    }
+    const fr = segFrame(body, 0, d);
+    if (body.length > 1) {
+      g.strokeStyle = '#7a828f'; g.lineWidth = 2.5;
+      line(g, fr.at(0, 0.4), fr.at(0, 0.5));
+    }
+    drawLoco(g, fr, alive);
+    if (!alive) return;
+    // Dampfwölkchen ziehen vom Schornstein nach hinten
+    const t = performance.now();
+    for (let k = 0; k < 3; k++) {
+      const p = (t / 700 + k / 3) % 1;
+      const [x, y] = fr.at(0.3 - p * 0.9, 0, Math.sin(t / 300 + k * 2) * 0.1 * p);
+      g.fillStyle = `rgba(215, 220, 228, ${0.55 * (1 - p)})`;
+      disc(g, [x, y], u * (0.08 + 0.14 * p));
+    }
+  }
+
+  /**
+   * Maßband: Kopf = Rolle (zeigt die Länge im Fenster), jedes Segment eine Einheit mit Zahl.
+   * Gezählt wird vom Haken am Schwanzende aus: Wächst die Schlange, kommt vorn an der Rolle
+   * die nächste Zahl heraus.
+   */
+  function paintTape(g, body, d, skin, alive) {
+    const u = CELL, len = body.length, wTape = u * 0.56;
+    const frames = body.map((_, i) => segFrame(body, i, d));
+    const ends = (i) => [i === len - 1 ? 0.3 : 0.5, 0.5];
+    g.lineCap = 'butt';
+    g.lineJoin = 'miter';
+    for (const [color, extra] of [['#7a5a10', 2], ['#f2c94c', 0]]) {
+      g.strokeStyle = color;
+      g.lineWidth = wTape + extra;
+      for (let i = len - 1; i >= 1; i--) { segPath(g, frames[i], ...ends(i)); g.stroke(); }
+    }
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (let i = len - 1; i >= 1; i--) {
+      const fr = frames[i], n = len - 1 - i + 1; // Einheit 1 am Haken
+      g.strokeStyle = '#1a1a1a';
+      // großer Strich an der vorderen Kante (Ende der Einheit)
+      g.lineWidth = 1.2;
+      const [ex, ey] = fr.at(0.5), hw = wTape / 2;
+      const fpx = -fr.fy, fpy = fr.fx;
+      line(g, [ex - fpx * hw, ey - fpy * hw], [ex + fpx * hw, ey + fpy * hw]);
+      // kleine Striche bei 1/4 und 3/4 von einer Seite
+      g.lineWidth = 1;
+      for (const [k, dx, dy] of [[0.25, fr.fx, fr.fy], [-0.25, -fr.bx, -fr.by]]) {
+        if (k < 0 && i === len - 1) continue;
+        const mx = fr.cx + (k > 0 ? fr.fx : fr.bx) * Math.abs(k) * u, my = fr.cy + (k > 0 ? fr.fy : fr.by) * Math.abs(k) * u;
+        const qx = -dy, qy = dx;
+        line(g, [mx - qx * hw, my - qy * hw], [mx - qx * hw * 0.4, my - qy * hw * 0.4]);
+      }
+      const digits = String(n).length;
+      g.fillStyle = n % 10 === 0 ? '#c0281e' : '#1a1a1a';
+      g.font = `700 ${Math.round(u * (digits > 2 ? 0.3 : 0.38))}px system-ui, "Segoe UI", sans-serif`;
+      g.fillText(String(n), fr.cx, fr.cy + 0.5);
+    }
+    // Haken am Schwanzende
+    if (len > 1) {
+      const fr = frames[len - 1];
+      const [hx, hy] = fr.at(0, 0.32);
+      const qx = -fr.by, qy = fr.bx, hl = u * 0.4;
+      g.lineCap = 'round';
+      g.strokeStyle = '#6b7280'; g.lineWidth = u * 0.17;
+      line(g, [hx - qx * hl, hy - qy * hl], [hx + qx * hl, hy + qy * hl]);
+      g.strokeStyle = '#c3c9d2'; g.lineWidth = u * 0.1;
+      line(g, [hx - qx * hl, hy - qy * hl], [hx + qx * hl, hy + qy * hl]);
+      g.fillStyle = '#6b7280'; disc(g, fr.at(0, 0.18), u * 0.04); // Niete
+    }
+    // Rolle mit Fenster, das die Länge zeigt
+    const fr = frames[0];
+    g.fillStyle = '#2e3440';
+    roundedCell(g, body[0].x, body[0].y, 1, 6);
+    g.fillStyle = skin.head;
+    disc(g, [fr.cx, fr.cy], u * 0.4);
+    g.save(); // Feststellknopf vorn
+    g.translate(...fr.at(0.42));
+    g.rotate(Math.atan2(fr.fy, fr.fx));
+    g.fillStyle = '#d8344a';
+    rrect(g, -u * 0.06, -u * 0.15, u * 0.12, u * 0.3, 2); g.fill();
+    g.restore();
+    g.fillStyle = '#1d232c';
+    disc(g, [fr.cx, fr.cy], u * 0.27);
+    g.fillStyle = alive ? '#ffe680' : '#9aa6b8';
+    const digits = String(len).length;
+    g.font = `700 ${Math.round(u * (digits > 2 ? 0.26 : 0.34))}px system-ui, "Segoe UI", sans-serif`;
+    g.fillText(String(len), fr.cx, fr.cy + 0.5);
+  }
+
+  const STYLE_PAINTERS = { worm: paintWorm, centipede: paintCentipede, train: paintTrain, tape: paintTape };
+
   /** Zeichnet eine Schlange in einen beliebigen Kontext (Spielfeld oder Menü-Vorschau). */
   function paintSnake(g, body, d, skin, alive, phase = 0) {
     g.save();
     if (!alive) g.globalAlpha = 0.4;
+    if (skin.style) {
+      STYLE_PAINTERS[skin.style](g, body, d, skin, alive);
+      g.restore();
+      return;
+    }
     const rattle = skin.rattle ? tailCount(skin, body.length) : 0;
     for (let i = body.length - 1; i >= 0; i--) {
       const fromEnd = body.length - 1 - i;
