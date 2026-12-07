@@ -93,6 +93,12 @@ window.CONFIG = {
     devourStreak: 3,
   },
 
+  // Speed-Futter: Ein Teil des Futters macht die Schlange kurz doppelt so schnell
+  boost: {
+    chance: 0.2,      // Anteil des Futters, das einen Speedboost gibt
+    durationMs: 3000, // so lange hält der Boost
+  },
+
   players: [
     {
       name: 'Spieler 1',
@@ -179,6 +185,8 @@ window.CONFIG = {
     boardB: '#171e29',
     food: '#ff5d5d',
     foodGlow: 'rgba(255, 93, 93, 0.35)',
+    boostFood: '#5de0ff',
+    boostFoodGlow: 'rgba(93, 224, 255, 0.4)',
     portal: 'rgba(120, 200, 255, 0.55)', // Rand im Modus ohne Wände
   },
 };

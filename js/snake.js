@@ -41,6 +41,7 @@ class Snake {
     this.forfeit = false; // online: Spieler hat das Spiel verlassen -> scheidet beim nächsten Schritt aus
     this.streak = 0;    // Futter in Folge, ohne dass der Gegner eines gefressen hat
     this.powered = false; // Fresser-Fähigkeit aktiv
+    this.boostMs = 0;   // verbleibende Zeit des Speedboosts (doppelt so schnell)
     this.steps = 0; // Anzahl Schritte: verankert das Skin-Muster am Spielfeld
   }
 

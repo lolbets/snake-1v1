@@ -233,6 +233,7 @@
     game.timer = C.timing.countdownSteps * C.timing.countdownStepMs;
     game.lastCount = null;
     game.acc = 0;
+    game.half = 0;
     updateHud();
   }
 
@@ -253,7 +254,7 @@
     while (game.foods.length < (game.map.food || 1)) {
       const cell = randomFreeCell();
       if (!cell) break;
-      game.foods.push(cell);
+      game.foods.push({ ...cell, boost: Math.random() < C.boost.chance });
     }
   }
 
@@ -261,9 +262,9 @@
   const outOfBounds = (c) => !game.wrap && (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS);
   const wrapCell = (c) => ({ x: mod(c.x, COLS), y: mod(c.y, ROWS) });
 
-  /** Fahren zwei lebende Schlangen Kopf an Kopf ineinander (gleiches Zielfeld oder tauschen die Felder)? */
-  function frontal(i, j, alive) {
-    if (!alive[i] || !alive[j]) return false;
+  /** Fahren zwei Schlangen, die gerade ziehen, Kopf an Kopf ineinander (gleiches Zielfeld oder tauschen die Felder)? */
+  function frontal(i, j, moving) {
+    if (!moving[i] || !moving[j]) return false;
     const a = game.snakes[i], b = game.snakes[j];
     if (a.forfeit || b.forfeit) return false;
     return sameCell(a.next, b.next) || (sameCell(a.next, b.head) && sameCell(b.next, a.head));
@@ -274,20 +275,25 @@
    * Kollisionen gegen die Körper NACH dem Zug geprüft, dann übernommen.
    * Dadurch ist die Reihenfolge der Schlangen im Array egal.
    * Ausgeschiedene Schlangen (3–4 Spieler) bleiben bis Rundenende als Hindernis liegen.
+   * Läuft im Halbtakt: Normal ziehen die Schlangen nur bei full, mit Speedboost bei jedem Halbtakt.
    */
-  function step() {
+  function step(full) {
     const snakes = game.snakes;
     const alive = snakes.map((s) => s.alive);
+    const moving = snakes.map((s, i) => alive[i] && (full || s.boostMs > 0));
+    snakes.forEach((s) => { s.boostMs = Math.max(0, s.boostMs - C.timing.tickMs / 2); });
+    if (!moving.some(Boolean)) return;
     snakes.forEach((s, i) => {
-      if (!alive[i]) return;
+      if (!moving[i]) return;
       s.planMove();
       if (game.wrap) s.next = wrapCell(s.next);
     });
 
     // Index des Futters, das die Schlange frisst (-1 = keins)
-    const eats = snakes.map((s, i) => (alive[i] ? game.foods.findIndex((f) => sameCell(s.next, f)) : -1));
+    const eats = snakes.map((s, i) => (moving[i] ? game.foods.findIndex((f) => sameCell(s.next, f)) : -1));
     const future = snakes.map((s, i) => {
       if (!alive[i]) return s.eaten ? [] : s.body;
+      if (!moving[i]) return s.body; // steht in diesem Halbtakt still
       return s.bodyAfterMove(eats[i] >= 0);
     });
 
@@ -297,7 +303,7 @@
     let headOn = false;
     for (let i = 0; i < snakes.length; i++) {
       for (let j = i + 1; j < snakes.length; j++) {
-        if (!frontal(i, j, alive)) continue;
+        if (!frontal(i, j, moving)) continue;
         headOn = true;
         const [a, b] = [snakes[i], snakes[j]];
         if (a.powered || b.powered || a.body.length === b.body.length) continue;
@@ -312,7 +318,7 @@
     // Fresser-Fähigkeit: Wer eine lebende Schlange trifft, frisst sie, statt selbst zu sterben
     const prey = snakes.map(() => []);
     const dies = snakes.map((s, i) => {
-      if (!alive[i]) return false;
+      if (!moving[i]) return false;
       if (s.forfeit) return true; // online: Spieler hat das Spiel verlassen
       if (headOnEater[i] >= 0) return true;
       const h = s.next;
@@ -349,9 +355,14 @@
       if (dies[i]) {
         s.alive = false;        // Körper bleibt an alter Position stehen
         s.next = null;
-      } else {
+      } else if (moving[i]) {
         s.commit(eats[i] >= 0);
-        if (eats[i] >= 0) { game.points[i]++; eatenFood.add(eats[i]); play('eat', i, s.body.length); }
+        if (eats[i] >= 0) {
+          game.points[i]++;
+          eatenFood.add(eats[i]);
+          if (game.foods[eats[i]].boost) s.boostMs = C.boost.durationMs;
+          play('eat', i, s.body.length);
+        }
       }
     });
     if (game.mode >= 2) eats.forEach((e, i) => { if (e >= 0 && !dies[i]) updateStreak(i); });
@@ -1448,7 +1459,7 @@
       winner: game.matchResult?.winner ?? null,
       snakes: game.snakes.map((s) => ({
         body: s.body, dir: s.dir, alive: s.alive, eaten: s.eaten,
-        streak: s.streak, powered: s.powered, steps: s.steps,
+        streak: s.streak, powered: s.powered, steps: s.steps, boostMs: s.boostMs,
       })),
     };
   }
@@ -1553,9 +1564,11 @@
         break;
       case 'playing':
         game.acc += dt;
-        while (game.acc >= C.timing.tickMs && game.phase === 'playing') {
-          game.acc -= C.timing.tickMs;
-          step();
+        // Halbtakte: Mit Speedboost zieht eine Schlange bei jedem, sonst bei jedem zweiten
+        while (game.acc >= C.timing.tickMs / 2 && game.phase === 'playing') {
+          game.acc -= C.timing.tickMs / 2;
+          game.half ^= 1;
+          step(game.half === 0);
         }
         break;
       case 'roundOver':
@@ -1696,11 +1709,24 @@
 
   function drawFood(f) {
     const cx = f.x * CELL + CELL / 2, cy = f.y * CELL + CELL / 2;
-    const pulse = 1 + Math.sin(performance.now() / 180) * 0.08;
-    ctx.fillStyle = C.colors.foodGlow;
+    const pulse = 1 + Math.sin(performance.now() / (f.boost ? 90 : 180)) * (f.boost ? 0.12 : 0.08);
+    ctx.fillStyle = f.boost ? C.colors.boostFoodGlow : C.colors.foodGlow;
     ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.48 * pulse, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = C.colors.food;
+    ctx.fillStyle = f.boost ? C.colors.boostFood : C.colors.food;
     ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.32 * pulse, 0, Math.PI * 2); ctx.fill();
+    if (!f.boost) return;
+    // Blitz: Speed-Futter
+    const u = CELL * 0.2 * pulse;
+    ctx.fillStyle = '#0d2a33';
+    ctx.beginPath();
+    ctx.moveTo(cx + u * 0.3, cy - u * 1.1);
+    ctx.lineTo(cx - u * 0.7, cy + u * 0.15);
+    ctx.lineTo(cx - u * 0.05, cy + u * 0.15);
+    ctx.lineTo(cx - u * 0.3, cy + u * 1.1);
+    ctx.lineTo(cx + u * 0.7, cy - u * 0.15);
+    ctx.lineTo(cx + u * 0.05, cy - u * 0.15);
+    ctx.closePath();
+    ctx.fill();
   }
 
   /**
@@ -1954,9 +1980,21 @@
     ctx.restore();
   }
 
+  /** Bläulicher Schein, solange der Speedboost läuft (flackert kurz vor dem Ende). */
+  function drawBoostGlow(s) {
+    if (s.boostMs < 600 && Math.floor(performance.now() / 100) % 2) return;
+    ctx.save();
+    ctx.fillStyle = C.colors.boostFoodGlow;
+    ctx.shadowColor = C.colors.boostFood;
+    ctx.shadowBlur = 10;
+    s.body.forEach((c, i) => roundedCell(ctx, c.x, c.y, i === 0 ? -2 : 0, 7));
+    ctx.restore();
+  }
+
   function drawSnake(s) {
     if (s.eaten) return; // vom Gegner gefressen
     if (s.powered && s.alive) drawPowerGlow(s);
+    if (s.boostMs > 0 && s.alive) drawBoostGlow(s);
     paintSnake(ctx, s.body, s.dir, s.skin, s.alive, s.steps);
     const h = s.head;
     ctx.save();
@@ -2049,6 +2087,7 @@
       `Best of ${C.versus.roundsToWin * 2 - 1}: Wer zuerst ${C.versus.roundsToWin} Runden gewinnt, holt das Match.<br>` +
       `⚡ ${C.versus.devourStreak} Futter in Folge (ohne dass ein anderer eins frisst): Du darfst andere fressen.<br>` +
       'Kopf an Kopf frisst die längere Schlange die kürzere. ' +
+      `Blaues Futter mit Blitz macht dich ${C.boost.durationMs / 1000} Sekunden doppelt so schnell.<br>` +
       `${isTouch ? '' : `${kbd(s.wrap)} `}Modus „Ohne Wände“: Am Rand kommst du auf der anderen Seite wieder heraus.<br>` +
       'Online mit 2–4 Spielern, ab 3 auf der doppelt so großen Map: Wer als Letzter übrig ist, gewinnt die Runde.' +
       (C.singlePlayer.allowArrowKeys && !isTouch ? '<br>Im Einzelspieler gehen WASD und Pfeiltasten.' : '');
