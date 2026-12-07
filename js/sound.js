@@ -91,9 +91,9 @@ const Sound = (() => {
   };
 
   const sfx = {
-    /** Futter gefressen. player 0/1 klingt leicht unterschiedlich, length hebt die Tonhöhe. */
+    /** Futter gefressen. Jeder Spieler (0–3) klingt leicht anders, length hebt die Tonhöhe. */
     eat(player = 0, length = 3) {
-      const base = (player === 1 ? 660 : 520) * Math.min(1.6, 1 + (length - 3) * 0.015);
+      const base = ([520, 660, 590, 740][player] ?? 520) * Math.min(1.6, 1 + (length - 3) * 0.015);
       tone(base, { dur: 0.07, type: 'square', vol: 0.3, to: base * 1.5 });
       tone(base * 1.5, { dur: 0.06, type: 'triangle', vol: 0.25, delay: 0.05 });
     },

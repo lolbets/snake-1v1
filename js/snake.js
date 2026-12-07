@@ -38,6 +38,7 @@ class Snake {
     this.next = null;
     this.alive = true;
     this.eaten = false; // vom Gegner gefressen -> wird nicht mehr gezeichnet
+    this.forfeit = false; // online: Spieler hat das Spiel verlassen -> scheidet beim nächsten Schritt aus
     this.streak = 0;    // Futter in Folge, ohne dass der Gegner eines gefressen hat
     this.powered = false; // Fresser-Fähigkeit aktiv
     this.steps = 0; // Anzahl Schritte: verankert das Skin-Muster am Spielfeld

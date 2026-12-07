@@ -5,10 +5,36 @@
  */
 window.CONFIG = {
   grid: {
-    cols: 31,      // ungerade + Startpositionen punktsymmetrisch => faire Wege zum ersten Futter
-    rows: 21,
     cellSize: 22,  // Pixel pro Feld (wird per CSS skaliert)
   },
+
+  /*
+   * Spielfelder. Ungerade Maße + Startpositionen mit gleichem Abstand zur Mitte
+   * => faire Wege zum ersten Futter (liegt exakt in der Mitte).
+   * starts: Startposition pro Spieler (Index = Spieler), food: so viele Futter liegen gleichzeitig.
+   */
+  maps: {
+    normal: {
+      cols: 31, rows: 21, food: 1,
+      starts: [
+        { x: 6, y: 7, dir: 'right', length: 3, where: 'links' },
+        { x: 24, y: 13, dir: 'left', length: 3, where: 'rechts' },
+      ],
+    },
+    // doppelte Breite und Höhe für 3 und 4 Spieler (online)
+    large: {
+      cols: 61, rows: 41, food: 3,
+      starts: [
+        // Windrad: jede Schlange hat ihre eigene Bahn, alle 28 Felder von der Mitte entfernt
+        { x: 14, y: 8, dir: 'right', length: 3, where: 'oben links' },
+        { x: 46, y: 32, dir: 'left', length: 3, where: 'unten rechts' },
+        { x: 46, y: 8, dir: 'down', length: 3, where: 'oben rechts' },
+        { x: 14, y: 32, dir: 'up', length: 3, where: 'unten links' },
+      ],
+    },
+  },
+  // Welche Map bei wie vielen Spielern (3 und 4 gibt es nur online)
+  mapForPlayers: { 1: 'normal', 2: 'normal', 3: 'large', 4: 'large' },
 
   timing: {
     tickMs: 110,           // Zeit pro Spielschritt
@@ -37,7 +63,7 @@ window.CONFIG = {
       onePlayer: ['Digit1', 'Numpad1'],
       twoPlayer: ['Digit2', 'Numpad2'],
       stats: ['Digit3', 'Numpad3'],  // Bestenliste & Statistik
-      online: ['Digit4', 'Numpad4'], // Online-1v1 (PeerJS)
+      online: ['Digit4', 'Numpad4'], // Online mit 2–4 Spielern (PeerJS)
       pause: ['KeyP'],
       confirm: ['Space'],   // neues Match / neues Spiel
       back: ['Escape'],     // zurück zum Menü
@@ -62,6 +88,7 @@ window.CONFIG = {
     // Fresser-Fähigkeit: Wer so viele Futter in Folge frisst, ohne dass der Gegner dazwischen
     // eines bekommt, darf in den Gegner hineinfahren und ihn fressen (gewinnt die Runde).
     // Die Fähigkeit bleibt, bis der Gegner wieder ein Futter frisst.
+    // Bei 3–4 Spielern verliert man die Fähigkeit, sobald irgendein anderer ein Futter frisst.
     devourStreak: 3,
   },
 
@@ -69,15 +96,14 @@ window.CONFIG = {
     {
       name: 'Spieler 1',
       skin: 'mint',   // Standard-Skin
-      start: { x: 6, y: 7, dir: 'right', length: 3 },
       colors: { head: '#7cf29a', body: '#2fa552', eye: '#0b2a14' },
     },
     {
       name: 'Spieler 2',
       skin: 'ocean',
-      start: { x: 24, y: 13, dir: 'left', length: 3 },
       colors: { head: '#8cc2ff', body: '#2f6fd8', eye: '#0a1d3d' },
     },
+
   ],
 
   /*
@@ -98,6 +124,7 @@ window.CONFIG = {
    * owner: 'Name' -> nur wählbar, wenn der Spielername so lautet (Groß-/Kleinschreibung egal).
    * tail: Farben der letzten Segmente (z. B. Rassel), vom Schwanzende aus gezählt.
    * viper: Kopf mit Schlitzpupillen, Kopfzeichnung und züngelnder Zunge.
+   * hood: Kobra-Nackenschild hinter dem Kopf (color, rim, face = [gelb, rot, schwarz] Muster).
    * rattle: die tail-Segmente werden als zitternde Rassel gezeichnet (ring = Farbe der Querringe).
    */
   skins: [
@@ -129,6 +156,12 @@ window.CONFIG = {
       viper: { iris: '#e8c547', mark: '#4a3219', tongue: '#d83a4a' }, // Kopf-Akzente
       rattle: { ring: '#8a6f45' },                                     // zitternde Rassel
       owner: 'Luki' },
+    { id: 'cobra', name: 'Purpurkobra', head: '#a77ad6', body: ['#7b4fb0', '#7b4fb0', '#8056b6', '#8056b6'],
+      tail: ['#e8c74a', '#d9b43c'], eye: '#1a0b26',
+      accent: { type: 'bar', color: '#e8c74a', every: 3, size: 0.14 },
+      viper: { iris: '#f2d54a', mark: '#4a2a6e', tongue: '#d83a4a' },
+      hood: { color: '#8a5cc2', rim: '#4a2a6e', face: ['#f2d54a', '#d8344a', '#1a0b26'] }, // Nackenschild
+    },
   ],
 
   colors: {

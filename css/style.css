@@ -5,6 +5,10 @@
   --muted: #8a96a8;
   --p1: #5fe384;
   --p2: #7ab6ff;
+  --p3: #ffb36b;
+  --p4: #d9b0ff;
+  --max-w: 860px;  /* große Map (3–4 Spieler): siehe :root[data-map="large"] */
+  --hud-h: 110px;  /* Platz für HUD + Abstände */
   --accent: #ff5d5d;
 }
 
@@ -27,7 +31,7 @@ body {
 
 .app {
   /* so breit wie möglich, aber Spielfeld + HUD müssen in die Höhe passen */
-  width: min(100%, 860px, calc((100dvh - 110px) * var(--aspect, 1.476)));
+  width: min(100%, var(--max-w), calc((100dvh - var(--hud-h)) * var(--aspect, 1.476)));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -46,17 +50,24 @@ body {
 }
 .hud[hidden] { display: none; }
 
+/* Spielerfarbe pro Karte/HUD-Eintrag */
+.p1 { --pc: var(--p1); }
+.p2 { --pc: var(--p2); }
+.p3 { --pc: var(--p3); }
+.p4 { --pc: var(--p4); }
+
+.hud-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .hud-player { display: flex; align-items: baseline; gap: 10px; }
-.hud-player.p2 { justify-content: flex-end; flex-direction: row-reverse; }
-.hud-player.p1 .hud-name { color: var(--p1); }
-.hud-player.p2 .hud-name { color: var(--p2); }
+.hud-side.right .hud-player { justify-content: flex-end; flex-direction: row-reverse; }
+.hud-player .hud-name { color: var(--pc); }
 .hud-player.is-hidden { visibility: hidden; }
+.hud-player[hidden] { display: none; }
+.hud-player.out { opacity: 0.4; }
 
 .hud-name { font-weight: 600; font-size: 14px; }
 .hud-points { font-size: 24px; font-weight: 700; }
 .hud-pips { letter-spacing: 3px; font-size: 13px; color: var(--muted); }
-.hud-player.p1 .hud-pips .won { color: var(--p1); }
-.hud-player.p2 .hud-pips .won { color: var(--p2); }
+.hud-player .hud-pips .won { color: var(--pc); }
 .hud-pips .power { margin: 0 6px; letter-spacing: 0; font-weight: 600; color: #f0b44a; }
 .hud-pips .power.on { color: #ffd84a; text-shadow: 0 0 8px rgba(255, 216, 74, 0.7); animation: power-pulse 0.6s ease-in-out infinite alternate; }
 @keyframes power-pulse { from { opacity: 0.65; } to { opacity: 1; } }
@@ -135,8 +146,6 @@ kbd {
   min-width: 150px;
 }
 .control-card h2 { margin: 0 0 8px; font-size: 15px; }
-.control-card.p1 h2 { color: var(--p1); }
-.control-card.p2 h2 { color: var(--p2); }
 
 /* Tasten im Steuerkreuz-Layout */
 .keys {
@@ -194,8 +203,7 @@ button.danger:focus-visible { background: #3a1a20; border-color: #ff5d5d; color:
   border-radius: 6px;
   padding: 3px 6px;
 }
-.control-card.p1 .name-input { color: var(--p1); }
-.control-card.p2 .name-input { color: var(--p2); }
+.control-card .name-input { color: var(--pc); }
 .name-input:hover { border-color: #34435a; }
 .name-input:focus { outline: none; border-style: solid; border-color: #4a6185; background: #0f141c; }
 
@@ -329,7 +337,12 @@ button.danger:focus-visible { background: #3a1a20; border-color: #ff5d5d; color:
 
 /* ---------- Vollbild ---------- */
 :fullscreen body { padding: 12px; }
-:fullscreen .app { width: min(100%, calc((100dvh - 100px) * var(--aspect, 1.476))); }
+:fullscreen .app { width: min(100%, calc((100dvh - var(--hud-h) + 10px) * var(--aspect, 1.476))); }
+
+/* ---------- Große Map (3–4 Spieler, online) ---------- */
+:root[data-map="large"] { --max-w: 1400px; --hud-h: 150px; }
+:root[data-map="large"] .hud-points { font-size: 20px; }
+.multi-table td.name { font-weight: 700; }
 :fullscreen .hud-points { font-size: 30px; }
 :fullscreen .hud-score { font-size: 26px; }
 
@@ -398,3 +411,32 @@ button.danger:focus-visible { background: #3a1a20; border-color: #ff5d5d; color:
 .join-input:focus { outline: none; border-color: #4a6185; }
 .online-status { margin: 0; min-height: 1.5em; font-size: 16px; color: var(--text); }
 .online-status.error { color: #ff7b7b; }
+
+/* Spielerliste in der Lobby */
+.lobby-players {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 1fr));
+  gap: 8px;
+  width: min(100%, 420px);
+}
+.lobby-players[hidden] { display: none; }
+.lobby-players li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #121a26;
+  border: 1px solid #243246;
+  border-radius: 8px;
+  font-size: 15px;
+  text-align: left;
+}
+.lobby-players li.empty { color: var(--muted); border-style: dashed; justify-content: center; }
+.lobby-players li small { color: var(--muted); }
+.lobby-players .dot { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.menu-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* display: flex darf das hidden-Attribut nicht aushebeln */
+.menu-buttons[hidden], .menu-buttons button[hidden], .join-row[hidden] { display: none; }

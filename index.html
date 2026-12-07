@@ -9,20 +9,34 @@
 <body>
   <main class="app">
     <header class="hud" id="hud" hidden>
-      <div class="hud-player p1" id="hud-p1">
-        <span class="hud-name" id="hud-p1-name">Spieler 1</span>
-        <span class="hud-points" id="hud-p1-points">0</span>
-        <span class="hud-pips" id="hud-p1-pips"></span>
+      <div class="hud-side left">
+        <div class="hud-player p1" id="hud-p1">
+          <span class="hud-name" id="hud-p1-name">Spieler 1</span>
+          <span class="hud-points" id="hud-p1-points">0</span>
+          <span class="hud-pips" id="hud-p1-pips"></span>
+        </div>
+        <div class="hud-player p3" id="hud-p3">
+          <span class="hud-name" id="hud-p3-name">Spieler 3</span>
+          <span class="hud-points" id="hud-p3-points">0</span>
+          <span class="hud-pips" id="hud-p3-pips"></span>
+        </div>
       </div>
       <div class="hud-center">
         <span class="hud-round" id="hud-round"></span>
         <span class="hud-score" id="hud-score"></span>
         <span class="hud-total" id="hud-total"></span>
       </div>
-      <div class="hud-player p2" id="hud-p2">
-        <span class="hud-name" id="hud-p2-name">Spieler 2</span>
-        <span class="hud-points" id="hud-p2-points">0</span>
-        <span class="hud-pips" id="hud-p2-pips"></span>
+      <div class="hud-side right">
+        <div class="hud-player p2" id="hud-p2">
+          <span class="hud-name" id="hud-p2-name">Spieler 2</span>
+          <span class="hud-points" id="hud-p2-points">0</span>
+          <span class="hud-pips" id="hud-p2-pips"></span>
+        </div>
+        <div class="hud-player p4" id="hud-p4">
+          <span class="hud-name" id="hud-p4-name">Spieler 4</span>
+          <span class="hud-points" id="hud-p4-points">0</span>
+          <span class="hud-pips" id="hud-p4-pips"></span>
+        </div>
       </div>
     </header>
 
@@ -36,7 +50,7 @@
         <div class="menu-buttons">
           <button type="button" id="btn-1p"><kbd>1</kbd> 1 Spieler</button>
           <button type="button" id="btn-2p"><kbd>2</kbd> 2 Spieler</button>
-          <button type="button" id="btn-online"><kbd>4</kbd> Online 1v1</button>
+          <button type="button" id="btn-online"><kbd>4</kbd> Online (2–4 Spieler)</button>
           <button type="button" id="btn-stats"><kbd>3</kbd> Bestenliste &amp; Statistik</button>
           <button type="button" id="btn-fs" class="secondary"><kbd>F</kbd> <span id="btn-fs-label">Vollbild</span></button>
           <button type="button" id="btn-sound" class="secondary"><kbd>M</kbd> <span id="btn-sound-label">Ton: an</span></button>
@@ -71,22 +85,24 @@
       </section>
 
       <!-- Online-Lobby -->
-      <section class="overlay" id="online" hidden>
-        <h1>Online <span>1v1</span></h1>
+      <section class="overlay scrollable" id="online" hidden>
+        <h1>Online <span>2–4</span></h1>
         <p class="result-sub">Du spielst mit Name und Skin von Spieler 1.</p>
-        <div class="menu-buttons">
+        <div class="menu-buttons" id="lobby-create">
           <button type="button" id="btn-host">Raum erstellen</button>
         </div>
         <div class="room-code" id="room-code" hidden></div>
-        <div class="join-row">
+        <div class="join-row" id="lobby-join">
           <input class="join-input" id="join-code" maxlength="4" spellcheck="false" autocomplete="off" placeholder="CODE" aria-label="Raum-Code" />
           <div class="menu-buttons"><button type="button" id="btn-join">Beitreten</button></div>
         </div>
+        <ol class="lobby-players" id="lobby-players" hidden></ol>
         <p class="online-status" id="online-status" aria-live="polite"></p>
         <div class="menu-buttons">
+          <button type="button" id="btn-start-online" hidden>Spiel starten</button>
           <button type="button" class="secondary" id="btn-online-back">Zurück</button>
         </div>
-        <p class="hint">Einer erstellt einen Raum und gibt dem anderen den Code.<br>Beide steuern mit WASD oder den Pfeiltasten.</p>
+        <p class="hint">Einer erstellt einen Raum, bis zu 3 andere treten mit dem Code bei.<br>Der Host startet das Spiel. Alle steuern mit WASD oder den Pfeiltasten.<br>Ab 3 Spielern wird auf der doppelt so großen Map gespielt.</p>
       </section>
 
       <!-- Namenseingabe nach Game Over (Einzelspieler) -->

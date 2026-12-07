@@ -258,21 +258,31 @@
           const sel = Array.isArray(d.selected) ? d.selected : [];
           const unlocked = Array.isArray(d.unlocked) ? [...new Set(d.unlocked.filter(valid))] : [];
           const selected = defaults.map((def, i) => (valid(sel[i]) ? sel[i] : def));
-          if (selected[0] === selected[1]) selected[1] = defaults[1] === selected[0] ? defaults[0] : defaults[1];
           return { selected, unlocked };
         },
       });
       this.data = this.store.load();
       // Gesperrte Auswahl (z. B. manipulierte Daten) -> Standard
       this.data.selected = this.data.selected.map((id, i) => (this.isUnlocked(id) ? id : defaults[i]));
+      // Jeder Spieler braucht einen eigenen Skin (z. B. ältere Daten mit nur 2 Spielern)
+      this.data.selected.forEach((id, i) => {
+        const taken = this.data.selected.slice(0, i);
+        if (!taken.includes(id)) return;
+        this.data.selected[i] = [defaults[i], ...defaults, ...freeIds].find((x) => !taken.includes(x)) ?? id;
+      });
     }
 
     isUnlocked(id) { return this.freeIds.includes(id) || this.data.unlocked.includes(id); }
     selected(i) { return this.data.selected[i]; }
 
-    /** Nur freigeschaltete Skins, und nie derselbe wie beim anderen Spieler. */
+    /** Ist der Skin schon bei einem anderen Spieler? */
+    takenByOther(i, id) {
+      return this.data.selected.some((x, j) => j !== i && x === id);
+    }
+
+    /** Nur freigeschaltete Skins, und nie derselbe wie bei einem anderen Spieler. */
     select(i, id) {
-      if (!this.validIds.includes(id) || !this.isUnlocked(id) || this.data.selected[1 - i] === id) return false;
+      if (!this.validIds.includes(id) || !this.isUnlocked(id) || this.takenByOther(i, id)) return false;
       this.data.selected[i] = id;
       this.store.save(this.data);
       return true;

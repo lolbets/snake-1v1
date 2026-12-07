@@ -1,8 +1,9 @@
 /*
  * Online-Verbindung per PeerJS (WebRTC, Peer-to-Peer).
- * Der Host ist Spieler 1 und rechnet das Spiel. Der Gast schickt nur seine Tasten
- * und bekommt nach jedem Tick den Spielzustand zurück.
- * Zum Finden des Mitspielers nutzt PeerJS seinen öffentlichen Vermittlungsserver
+ * Der Host ist Spieler 1 und rechnet das Spiel. Bis zu 3 Gäste verbinden sich mit ihm
+ * (Stern: Gäste reden nur mit dem Host). Gäste schicken nur ihre Tasten und bekommen
+ * nach jedem Tick den Spielzustand zurück.
+ * Zum Finden der Mitspieler nutzt PeerJS seinen öffentlichen Vermittlungsserver
  * (0.peerjs.com); die Spieldaten laufen danach direkt zwischen den Browsern.
  */
 (() => {
@@ -13,24 +14,28 @@
   const CODE_LEN = 4;
   const PING_MS = 1000;
   const TIMEOUT_MS = 6000; // so lange ohne Nachricht = Verbindung tot (Tab geschlossen o. Ä.)
+  const HOST_ID = 'host';  // so heißt die Verbindung zum Host beim Gast
 
   const randomCode = () =>
     Array.from({ length: CODE_LEN }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
   const normalizeCode = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   /**
-   * Eine Verbindung zu genau einem Mitspieler.
-   * handlers: onHosting(code), onOpen(), onMessage(msg), onError(type), onClose(reason)
+   * Host: Verbindungen zu bis zu maxPeers Gästen. Gast: eine Verbindung zum Host.
+   * handlers: onHosting(code), onOpen(id), onMessage(msg, id), onPeerLeft(id) (nur Host),
+   *           onError(type), onClose(reason)
    * onError/onClose kommen höchstens einmal, danach ist die Sitzung beendet.
+   * Beim Gast endet die Sitzung, sobald die Verbindung zum Host weg ist.
    */
   class NetSession {
-    constructor(handlers) {
+    constructor(handlers, { maxPeers = 1 } = {}) {
       this.h = handlers;
+      this.maxPeers = maxPeers;
       this.peer = null;
-      this.conn = null;
+      this.conns = new Map(); // id -> { conn, open, lastRecv }
       this.code = null;
       this.closed = false;
-      this.lastRecv = 0;
+      this.accepting = true;  // Host: false, sobald das Spiel läuft (keine neuen Gäste)
       this.pingTimer = null;
     }
 
@@ -38,17 +43,20 @@
       return typeof window.Peer === 'function';
     }
 
+    get isHost() { return this.code !== null; }
+
     host() {
       this.code = randomCode();
       const peer = new window.Peer(PREFIX + this.code);
       this.peer = peer;
       peer.on('open', () => this.h.onHosting?.(this.code));
       peer.on('connection', (conn) => {
-        if (this.conn) { // Raum ist schon voll
-          conn.on('open', () => { conn.send({ t: 'bye', reason: 'Der Raum ist schon voll.' }); setTimeout(() => conn.close(), 300); });
+        if (!this.accepting || this.conns.size >= this.maxPeers) {
+          const reason = this.accepting ? 'Der Raum ist schon voll.' : 'Das Spiel in diesem Raum läuft schon.';
+          conn.on('open', () => { conn.send({ t: 'bye', reason }); setTimeout(() => conn.close(), 300); });
           return;
         }
-        this.attach(conn);
+        this.attach(conn, conn.peer);
       });
       peer.on('error', (err) => {
         if (err.type === 'unavailable-id' && !this.closed) { // Code zufällig vergeben -> neuer Code
@@ -64,31 +72,60 @@
       const peer = new window.Peer();
       this.peer = peer;
       peer.on('open', () => {
-        this.attach(peer.connect(PREFIX + normalizeCode(code), { reliable: true, serialization: 'json' }));
+        this.attach(peer.connect(PREFIX + normalizeCode(code), { reliable: true, serialization: 'json' }), HOST_ID);
       });
       peer.on('error', (err) => this.fail(err.type, true));
     }
 
-    attach(conn) {
-      this.conn = conn;
+    attach(conn, id) {
+      const entry = { conn, open: false, lastRecv: performance.now() };
+      this.conns.set(id, entry);
       conn.on('open', () => {
-        this.lastRecv = performance.now();
-        this.pingTimer = setInterval(() => {
-          this.send({ t: 'ping' });
-          if (performance.now() - this.lastRecv > TIMEOUT_MS) this.fail('timeout');
-        }, PING_MS);
-        this.h.onOpen?.();
+        entry.open = true;
+        entry.lastRecv = performance.now();
+        this.startPing();
+        this.h.onOpen?.(id);
       });
       conn.on('data', (msg) => {
-        this.lastRecv = performance.now();
-        if (msg && msg.t !== 'ping') this.h.onMessage?.(msg);
+        entry.lastRecv = performance.now();
+        if (msg && msg.t !== 'ping') this.h.onMessage?.(msg, id);
       });
-      conn.on('close', () => this.fail('closed'));
-      conn.on('error', () => this.fail('closed'));
+      conn.on('close', () => this.drop(id));
+      conn.on('error', () => this.drop(id));
     }
 
-    send(msg) {
-      if (!this.closed && this.conn?.open) this.conn.send(msg);
+    startPing() {
+      if (this.pingTimer) return;
+      this.pingTimer = setInterval(() => {
+        const now = performance.now();
+        for (const [id, e] of this.conns) {
+          if (!e.open) continue;
+          e.conn.send({ t: 'ping' });
+          if (now - e.lastRecv > TIMEOUT_MS) this.drop(id);
+        }
+      }, PING_MS);
+    }
+
+    /** Eine Verbindung ist weg: Host macht ohne diesen Gast weiter, Gast ist raus. */
+    drop(id) {
+      if (this.closed) return;
+      const e = this.conns.get(id);
+      if (!e) return;
+      this.conns.delete(id);
+      try { e.conn.close(); } catch { /* egal */ }
+      if (this.isHost) this.h.onPeerLeft?.(id);
+      else this.fail('closed');
+    }
+
+    /** An einen Mitspieler (id) oder ohne id an alle senden. */
+    send(msg, id) {
+      if (this.closed) return;
+      if (id !== undefined) {
+        const e = this.conns.get(id);
+        if (e?.open) e.conn.send(msg);
+        return;
+      }
+      for (const e of this.conns.values()) if (e.open) e.conn.send(msg);
     }
 
     fail(type, isError = false) {
@@ -103,10 +140,11 @@
       if (this.closed) return;
       this.closed = true;
       clearInterval(this.pingTimer);
-      try { this.conn?.close(); } catch { /* egal */ }
+      for (const e of this.conns.values()) { try { e.conn.close(); } catch { /* egal */ } }
+      this.conns.clear();
       try { this.peer?.destroy(); } catch { /* egal */ }
     }
   }
 
-  window.Net = { NetSession, normalizeCode, CODE_LEN };
+  window.Net = { NetSession, normalizeCode, CODE_LEN, HOST_ID };
 })();

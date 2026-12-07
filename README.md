@@ -1,6 +1,6 @@
 # Snake 1v1
 
-Snake im Browser, für 1 Spieler, 2 Spieler an einer Tastatur oder online gegeneinander (Best-of-5). Es braucht keinen Build-Schritt.
+Snake im Browser, für 1 Spieler, 2 Spieler an einer Tastatur oder 2–4 Spieler online (Best-of-5). Es braucht keinen Build-Schritt.
 
 ## Starten
 
@@ -18,23 +18,33 @@ Danach http://127.0.0.1:8123 öffnen und im Menü **2** (oder den Button „2 Sp
 |---|---|---|
 | Bewegen | W / A / S / D | Pfeiltasten |
 
+Menü: `1` = 1 Spieler · `2` = 2 Spieler · `3` = Bestenliste & Statistik · `4` = Online (2–4 Spieler).
+
 `P` = Pause · `Esc` = Menü · `Leertaste` = neues Match nach Spielende · `F` = Vollbild (nicht während einer laufenden Runde, weil F direkt neben D liegt) · `M` = Ton an/aus.
 Im Einzelspieler-Modus steuern WASD und die Pfeiltasten dieselbe Schlange.
 
-## Online 1v1
+## Online (2–4 Spieler)
 
-Menü → **4** „Online 1v1“. Einer klickt **Raum erstellen** und bekommt einen 4-stelligen Code, der andere tippt den Code ein und klickt **Beitreten**. Online spielst du mit dem Namen und Skin von Spieler 1; beide steuern mit WASD oder den Pfeiltasten. Haben beide denselben Skin, bekommt der Gast einen anderen.
+Menü → **4** „Online (2–4 Spieler)“. Einer klickt **Raum erstellen** und bekommt einen 4-stelligen Code. Bis zu 3 andere tippen den Code ein und klicken **Beitreten**. In der Lobby sehen alle, wer schon im Raum ist. Der Host klickt **Spiel starten**, sobald mindestens 2 Spieler da sind. Danach kann niemand mehr beitreten.
 
-- Die Verbindung läuft über [PeerJS](https://peerjs.com) (WebRTC, direkt zwischen den Browsern). Zum Finden des Mitspielers nutzt PeerJS seinen kostenlosen öffentlichen Server. Ohne Internet gibt es keinen Online-Modus, alles andere geht weiter.
-- Der Host (Raum-Ersteller) ist links und rechnet das Spiel. Der Gast schickt nur seine Richtungen und bekommt nach jedem Tick den Spielstand. Der Host hat deshalb einen kleinen Ping-Vorteil.
-- Der Host-Tab muss sichtbar bleiben: Browser bremsen Hintergrund-Tabs aus, dann läuft das Spiel für beide langsamer.
-- `P` pausiert für beide, `Esc` (in der Pause oder nach dem Match) verlässt das Spiel, `Leertaste` nach dem Match startet eine Revanche.
-- Online-Matches zählen nicht in die lokale 1v1-Statistik und schalten keine Skins frei.
-- Netzwerkcode: `js/net.js` (Verbindung, Raum-Code, Ping/Timeout), Spielseite im Abschnitt „Online“ in `js/game.js`.
+Online spielst du mit dem Namen und Skin von Spieler 1, alle steuern mit WASD oder den Pfeiltasten. Ist dein Skin im Raum schon vergeben, bekommst du einen anderen. Gleiche Namen bekommen eine Nummer.
+
+- **2 Spieler**: normale Map (31 × 21), wie das lokale 1v1.
+- **3 oder 4 Spieler**: große Map (61 × 41, doppelt so breit und doppelt so hoch) mit 3 Futtern gleichzeitig. Zu Rundenbeginn liegt nur ein Futter genau in der Mitte, alle Schlangen sind gleich weit davon entfernt (Windrad-Aufstellung, jede hat ihre eigene Bahn). Danach wird auf 3 aufgefüllt.
+- Wer crasht, scheidet aus. Seine Schlange bleibt bis zum Rundenende als Hindernis liegen. Wer als Letzter übrig ist, gewinnt die Runde, wer zuerst 3 Runden gewinnt, das Match.
+- Verlässt ein Gast das Spiel (`Esc`, Tab geschlossen, Verbindung weg), scheidet seine Schlange aus und die anderen spielen weiter. Ist nur noch der Host übrig, endet das Spiel. Verlässt der Host das Spiel, endet es für alle.
+- Die Verbindung läuft über [PeerJS](https://peerjs.com) (WebRTC, direkt zwischen den Browsern). Zum Finden der Mitspieler nutzt PeerJS seinen kostenlosen öffentlichen Server. Ohne Internet gibt es keinen Online-Modus, alles andere geht weiter.
+- Der Host rechnet das Spiel und ist mit jedem Gast direkt verbunden (Gäste untereinander nicht). Gäste schicken nur ihre Richtungen und bekommen nach jedem Tick den Spielstand. Der Host hat deshalb einen kleinen Ping-Vorteil.
+- Der Host-Tab muss sichtbar bleiben: Browser bremsen Hintergrund-Tabs aus, dann läuft das Spiel für alle langsamer.
+- `P` pausiert für alle, `Esc` (in der Pause oder nach dem Match) verlässt das Spiel, `Leertaste` nach dem Match startet eine Revanche.
+- Online-Matches zählen nicht in die lokale 1v1-Statistik und schalten keine Skins frei. Die gewonnenen Matches stehen im HUD, solange der Raum besteht.
+- Alle müssen dieselbe Spielversion geladen haben (sonst kommt „verschiedene Spielversionen“).
+- Welche Map bei wie vielen Spielern gilt, steht in `CONFIG.mapForPlayers`. Maße, Startpositionen und Futteranzahl stehen in `CONFIG.maps`.
+- Netzwerkcode: `js/net.js` (Verbindungen, Raum-Code, Ping/Timeout), Lobby und Spielseite im Abschnitt „Online“ in `js/game.js`.
 
 ## Fresser-Fähigkeit (1v1)
 
-Wer 3 Futter in Folge frisst, ohne dass der Gegner dazwischen eines bekommt, wird zum **Fresser** (goldener Schein, „⚡ Fresser“ im HUD). Dann darfst du direkt in die andere Schlange hineinfahren (auch Kopf an Kopf), frisst sie und gewinnst die Runde. Wände und der eigene Körper bleiben tödlich. Die Fähigkeit bleibt, bis der Gegner wieder ein Futter frisst. Den Fortschritt zeigt das HUD als „🔥 1/3“, „🔥 2/3“. Die Anzahl steht in `CONFIG.versus.devourStreak`.
+Wer 3 Futter in Folge frisst, ohne dass der Gegner dazwischen eines bekommt, wird zum **Fresser** (goldener Schein, „⚡ Fresser“ im HUD). Dann darfst du direkt in die andere Schlange hineinfahren (auch Kopf an Kopf), frisst sie und gewinnst die Runde. Wände und der eigene Körper bleiben tödlich. Die Fähigkeit bleibt, bis der Gegner wieder ein Futter frisst. Online mit 3–4 Spielern unterbricht jedes Futter eines anderen die Serie, und ein Fresser darf jede lebende Schlange fressen (die Runde läuft weiter, bis nur noch einer übrig ist). Den Fortschritt zeigt das HUD als „🔥 1/3“, „🔥 2/3“. Die Anzahl steht in `CONFIG.versus.devourStreak`.
 
 ## Skins
 
@@ -43,6 +53,8 @@ Frei: Minze, Ozean, Lava, Violett, Koralle. Freischaltbar: Tiger (Schlange mit L
 Freigeschaltete Skins bleiben es, auch nach einem Zurücksetzen von Bestenliste oder Statistik. Neue Skins definierst du in `CONFIG.skins` (`js/config.js`). Das Muster eines Skins ist am Spielfeld verankert: Ein Feld behält seine Farbe, solange eine Schlange darüberläuft, damit nichts flackert. Kontrast gehört deshalb in die kleinen Akzente (`accent`: Punkt, Raute, Querstreifen, Glanzpunkt), nicht in stark unterschiedliche Körperfarben.
 
 Der Skin **Klapperschlange** (Schlitzpupillen, Kopfzeichnung, züngelnde Zunge und eine zitternde Rassel als Schwanzspitze) ist ein Namens-Skin: Er lässt sich nur wählen, wenn der Spielername auf der Karte „Luki“ lautet (`owner` in der Konfiguration). Wer sich umbenennt, verliert ihn wieder.
+
+Der Skin **Purpurkobra** ist frei wählbar: violetter Körper mit gelben Bauchringen und gelber Schwanzspitze, Schlitzpupillen, züngelnde Zunge und ein gespreiztes Nackenschild (`hood`) mit Augenflecken und rotem Bogen, das sich im Atemtakt leicht weitet.
 
 ## Sounds
 
