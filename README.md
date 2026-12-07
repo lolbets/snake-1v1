@@ -56,6 +56,8 @@ Der Skin **Klapperschlange** (Schlitzpupillen, Kopfzeichnung, züngelnde Zunge u
 
 Der Skin **Purpurkobra** ist frei wählbar: violetter Körper mit gelben Bauchringen und gelber Schwanzspitze, Schlitzpupillen, züngelnde Zunge und ein gespreiztes Nackenschild (`hood`) mit Augenflecken und rotem Bogen, das sich im Atemtakt leicht weitet.
 
+Der Skin **Ninja** ist frei wählbar: anthrazitfarbener Körper mit silbernen Wurfsternen (`shuriken`), die abwechselnd gedreht sind. Der Kopf trägt eine Maske mit hautfarbenem Augenschlitz, schmalen Augen mit grimmigen Brauen (blinzeln ab und zu) und ein rotes Stirnband, dessen zwei Bänder vom Knoten am Hinterkopf im Wind flattern. Weil der Kopf sehr dunkel ist, nutzt der Skin `ui` für eine rote Spielerfarbe in HUD und Lobby.
+
 ## Sounds
 
 Alle Soundeffekte werden in `js/sound.js` per Web Audio API erzeugt, es gibt keine Audiodateien. Es gibt Sounds für Countdown, Start, Fressen (pro Spieler etwas anders, höher mit wachsender Länge), Crash, Rundensieg, Unentschieden, Matchsieg, Game Over, neuen Rekord, freigeschalteten Skin, Pause und Menü-Navigation.

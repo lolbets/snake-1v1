@@ -63,7 +63,8 @@
   // Online gelten die Namen und Skins, die beim Verbinden ausgetauscht wurden
   const playerName = (i) => (game.online ? game.online.names[i] : stats.name(i));
   const playerSkin = (i) => skinById(game.online ? game.online.skins[i] : skins.selected(i));
-  const playerColor = (i) => playerSkin(i).head;
+  const skinColor = (skin) => skin.ui || skin.head;
+  const playerColor = (i) => skinColor(playerSkin(i));
   /** Skins mit owner gehören nur dem Spieler mit diesem Namen. */
   const isOwner = (i, skin) => !skin.owner || playerName(i).trim().toLowerCase() === skin.owner.toLowerCase();
   const canUse = (i, skin) => skins.isUnlocked(skin.id) && isOwner(i, skin);
@@ -420,6 +421,7 @@
       top10Table(rank) +
       unlockNotes(unlockedWithSound(checkUnlocks()));
     ui.resultHint.innerHTML = `${kbd(C.keys.system.confirm)} neues Spiel &nbsp;·&nbsp; ${kbd(C.keys.system.back)} Menü`;
+    setResultButtons('Neues Spiel');
     showOverlay('result');
     ui.result.scrollTop = 0;
   }
@@ -506,6 +508,7 @@
       unlockNotes(unlocked);
     ui.resultHint.innerHTML = `${kbd(C.keys.system.confirm)} neues Match &nbsp;·&nbsp; ${kbd(C.keys.system.back)} ` +
       (game.online ? 'Spiel verlassen' : 'Menü');
+    setResultButtons('Neues Match');
     showOverlay('result');
     ui.result.scrollTop = 0;
   }
@@ -523,6 +526,7 @@
       `<table class="table multi-table"><thead><tr><th>Name</th><th class="num">Runden</th>` +
       `<th class="num">Punkte</th><th class="num">Matches gesamt</th></tr></thead><tbody>${rows}</tbody></table>`;
     ui.resultHint.innerHTML = `${kbd(C.keys.system.confirm)} neues Match &nbsp;·&nbsp; ${kbd(C.keys.system.back)} Spiel verlassen`;
+    setResultButtons('Neues Match');
     showOverlay('result');
     ui.result.scrollTop = 0;
   }
@@ -890,6 +894,132 @@
   // Klick auf den abgedunkelten Hintergrund = Abbrechen
   ui.confirm.addEventListener('click', (e) => { if (e.target === ui.confirm) closeConfirm(false); });
 
+  // ---------- Touch (Smartphone) ----------
+  // Gewischt wird überall auf dem Bildschirm, auch während der Finger liegen bleibt
+  // (weiterwischen = nächste Kurve). Lokal zu zweit steuert die linke Bildschirmhälfte
+  // Spieler 1 und die rechte Spieler 2. Dazu ein zuschaltbares Steuerkreuz.
+  const TOUCH = { swipePx: 22, padDeadzone: 0.16, storageKey: 'snake_touch' };
+  const IN_GAME = ['countdown', 'playing', 'paused', 'roundOver'];
+  const DIR_NAMES = ['up', 'down', 'left', 'right'];
+  const touchUi = {
+    root: $('touch-controls'), pause: $('btn-touch-pause'), menu: $('btn-touch-menu'),
+    dpadBtn: $('btn-touch-dpad'), pads: [$('dpad-p1'), $('dpad-p2')],
+  };
+  let isTouch = matchMedia('(pointer: coarse)').matches;
+  let dpadOn = false;
+  try { dpadOn = JSON.parse(localStorage.getItem(TOUCH.storageKey))?.dpad === true; } catch { /* egal */ }
+
+  function setTouch(on) {
+    isTouch = on;
+    document.documentElement.classList.toggle('touch', on);
+    renderMenuHint();
+  }
+  // Erste Berührung schaltet die Touch-Oberfläche ein (z. B. Tablets mit feinem Zeiger)
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !isTouch) setTouch(true); }, true);
+
+  const twoLocal = () => !game.online && game.mode === 2;
+  const localSlot = () => (game.online ? game.online.slot : 0);
+  const dirFrom = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+
+  function steer(idx, dir) {
+    if (game.phase !== 'countdown' && game.phase !== 'playing') return;
+    if (isGuest()) net?.send({ t: 'dir', dir });
+    else if (!game.snakes[idx]?.queueDirection(dir)) return;
+    navigator.vibrate?.(8);
+  }
+
+  // Wischen
+  const swipes = new Map(); // pointerId -> { x, y, idx, last }
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !IN_GAME.includes(game.phase)) return;
+    if (e.target.closest('button, input, .dpad')) return;
+    const idx = twoLocal() ? (e.clientX < window.innerWidth / 2 ? 0 : 1) : localSlot();
+    swipes.set(e.pointerId, { x: e.clientX, y: e.clientY, idx, last: null });
+  });
+  window.addEventListener('pointermove', (e) => {
+    const sw = swipes.get(e.pointerId);
+    if (!sw) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < TOUCH.swipePx) return;
+    sw.x = e.clientX;
+    sw.y = e.clientY;
+    const dir = dirFrom(dx, dy);
+    if (dir === sw.last) return; // langer Wisch in eine Richtung = eine Eingabe
+    sw.last = dir;
+    steer(sw.idx, dir);
+  });
+  const endSwipe = (e) => swipes.delete(e.pointerId);
+  window.addEventListener('pointerup', endSwipe);
+  window.addEventListener('pointercancel', endSwipe);
+
+  // Steuerkreuz: Richtung aus der Lage zur Mitte, Daumen darf darauf rollen
+  touchUi.pads.forEach((pad, p) => {
+    const marks = Object.fromEntries(DIR_NAMES.map((d) => [d, pad.querySelector(`.${d}`)]));
+    const active = new Map(); // pointerId -> dir
+    const show = () => {
+      const on = new Set(active.values());
+      for (const d of DIR_NAMES) marks[d].classList.toggle('on', on.has(d));
+    };
+    const handle = (e) => {
+      const r = pad.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      if (Math.hypot(dx, dy) < r.width * TOUCH.padDeadzone) return;
+      const dir = dirFrom(dx, dy);
+      if (active.get(e.pointerId) === dir) return;
+      active.set(e.pointerId, dir);
+      show();
+      steer(p === 1 ? 1 : (twoLocal() ? 0 : localSlot()), dir);
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { pad.setPointerCapture(e.pointerId); } catch { /* Zeiger schon weg */ }
+      active.set(e.pointerId, null);
+      handle(e);
+    });
+    pad.addEventListener('pointermove', (e) => { if (active.has(e.pointerId)) handle(e); });
+    const release = (e) => { active.delete(e.pointerId); show(); };
+    pad.addEventListener('pointerup', release);
+    pad.addEventListener('pointercancel', release);
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  onClick('btn-touch-pause', () => requestPause());
+  onClick('btn-touch-menu', () => { if (game.phase === 'paused') leaveToMenu(); });
+  onClick('btn-touch-dpad', () => {
+    dpadOn = !dpadOn;
+    try { localStorage.setItem(TOUCH.storageKey, JSON.stringify({ version: 1, dpad: dpadOn })); } catch { /* voll/gesperrt */ }
+    play('select');
+  });
+  onClick('btn-rematch', () => { if (game.phase === 'matchOver' || game.phase === 'gameOver') requestRematch(); });
+  onClick('btn-result-menu', () => { if (game.phase === 'matchOver' || game.phase === 'gameOver') leaveToMenu(); });
+  onClick('btn-name-save', () => submitName(ui.nameEntryInput.value));
+  onClick('btn-name-skip', () => submitName(null));
+
+  /** Touch-Leiste und Steuerkreuze an Phase und Modus anpassen (läuft jeden Frame, ändert nur bei Bedarf). */
+  let touchUiKey = '';
+  function updateTouchUi() {
+    const show = isTouch && IN_GAME.includes(game.phase);
+    const paused = game.phase === 'paused';
+    const key = [show, paused, twoLocal(), dpadOn, !!game.online].join();
+    if (key === touchUiKey) return;
+    touchUiKey = key;
+    touchUi.root.hidden = !show;
+    document.documentElement.classList.toggle('in-game', show);
+    touchUi.root.classList.toggle('single', !twoLocal());
+    touchUi.root.classList.toggle('with-pad', dpadOn);
+    touchUi.dpadBtn.setAttribute('aria-pressed', String(dpadOn));
+    touchUi.pause.textContent = paused ? '▶ Weiter' : '⏸ Pause';
+    touchUi.menu.hidden = !paused;
+    touchUi.menu.textContent = game.online ? 'Verlassen' : 'Menü';
+    if (!show) swipes.clear();
+  }
+
+  /** Beschriftung der Ergebnis-Buttons (nur auf Touch-Geräten sichtbar). */
+  function setResultButtons(again) {
+    $('btn-rematch').textContent = again;
+    $('btn-result-menu').textContent = game.online ? 'Spiel verlassen' : 'Menü';
+  }
+
   // ---------- Online (PeerJS, siehe js/net.js) ----------
   // Der Host ist Spieler 1 und rechnet das Spiel wie lokal. Bis zu 3 Gäste (Spieler 2–4)
   // schicken nur Richtungen und zeigen den Zustand an, den der Host nach jedem Tick sendet.
@@ -948,8 +1078,8 @@
       const p = room.players[i];
       if (!p) return '<li class="empty">frei</li>';
       const tags = [i === 0 ? 'Host' : '', i === room.slot ? 'Du' : ''].filter(Boolean).join(', ');
-      return `<li><span class="dot" style="background:${skinById(p.skin).head}"></span>` +
-        `<b style="color:${skinById(p.skin).head}">${esc(p.name)}</b>${tags ? ` <small>(${tags})</small>` : ''}</li>`;
+      return `<li><span class="dot" style="background:${skinColor(skinById(p.skin))}"></span>` +
+        `<b style="color:${skinColor(skinById(p.skin))}">${esc(p.name)}</b>${tags ? ` <small>(${tags})</small>` : ''}</li>`;
     }).join('');
     const n = room.players.length;
     startBtn.disabled = n < 2;
@@ -1418,6 +1548,23 @@
         else g.fillRect(cx - w / 2, cy - inner / 2, w, inner);
         break;
       }
+      case 'shuriken': {
+        // Wurfstern mit vier Spitzen und Loch in der Mitte, Spitzen abwechselnd gedreht
+        const r = CELL * (a.size || 0.26), ri = r * 0.32;
+        const rot = mod(k / every, 2) ? Math.PI / 4 : 0;
+        g.beginPath();
+        for (let n = 0; n < 8; n++) {
+          const ang = rot + (n * Math.PI) / 4 - Math.PI / 2;
+          const rr = n % 2 ? ri : r;
+          g.lineTo(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr);
+        }
+        g.closePath();
+        g.fill();
+        if (a.rim) { g.strokeStyle = a.rim; g.lineWidth = 1; g.stroke(); }
+        g.fillStyle = segmentColor(skin, i, body.length, phase);
+        g.beginPath(); g.arc(cx, cy, r * 0.16, 0, Math.PI * 2); g.fill();
+        break;
+      }
       case 'shine': {
         g.beginPath(); g.ellipse(cx - CELL * 0.17, cy - CELL * 0.17, CELL * 0.12, CELL * 0.07, -Math.PI / 4, 0, Math.PI * 2);
         g.fill();
@@ -1563,6 +1710,91 @@
     g.restore();
   }
 
+  /**
+   * Ninja-Stirnband (skin.ninja): zwei Bänder hängen vom Knoten am Hinterkopf nach hinten
+   * über den Körper und flattern, solange die Schlange lebt. Gezeichnet vor dem Kopf.
+   */
+  function drawNinjaRibbons(g, skin, body, alive) {
+    const n = skin.ninja;
+    const h = body[0], c = body[1];
+    const bx = Math.sign(c.x - h.x), by = Math.sign(c.y - h.y); // vom Kopf nach hinten
+    if (!bx && !by) return;
+    const px = -by, py = bx;
+    const t = performance.now();
+    const kx = h.x * CELL + CELL / 2 + bx * CELL * 0.42, ky = h.y * CELL + CELL / 2 + by * CELL * 0.42;
+    g.save();
+    g.lineCap = 'round';
+    g.strokeStyle = n.band;
+    for (const [sign, len, ph] of [[1, 0.95, 0], [-1, 0.72, 1.7]]) {
+      const wave = alive ? Math.sin(t / 110 + ph) : 0.4;
+      const ex = kx + bx * CELL * len + px * CELL * (0.18 * sign + 0.12 * wave);
+      const ey = ky + by * CELL * len + py * CELL * (0.18 * sign + 0.12 * wave);
+      const mx = kx + bx * CELL * len * 0.5 + px * CELL * (0.05 * sign - 0.14 * wave);
+      const my = ky + by * CELL * len * 0.5 + py * CELL * (0.05 * sign - 0.14 * wave);
+      // zur Spitze hin schmaler: zwei Striche übereinander
+      g.lineWidth = CELL * 0.17;
+      g.beginPath(); g.moveTo(kx, ky); g.quadraticCurveTo(mx, my, (mx + ex) / 2, (my + ey) / 2); g.stroke();
+      g.lineWidth = CELL * 0.11;
+      g.beginPath(); g.moveTo(kx, ky); g.quadraticCurveTo(mx, my, ex, ey); g.stroke();
+      // schräg abgeschnittenes Ende
+      g.fillStyle = n.knot;
+      g.beginPath(); g.arc(ex, ey, CELL * 0.055, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+
+  /** Ninja-Kopf: Stirnband mit Knoten, Augenschlitz in der Maske, schmale Augen mit Brauen. */
+  function drawNinjaHead(g, skin, h, d, alive) {
+    const n = skin.ninja;
+    const s = CELL - 2; // Kopf wie roundedCell mit inset 1
+    g.save();
+    g.translate(h.x * CELL + CELL / 2, h.y * CELL + CELL / 2);
+    g.rotate(Math.atan2(d.y, d.x)); // ab hier: x = nach vorn, y = quer
+    const rect = (x, y, w, hgt, r) => {
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, w, hgt, r); else g.rect(x, y, w, hgt);
+      g.fill();
+    };
+    // Stoff-Falten der Maske am Hinterkopf
+    g.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (const y of [-0.2, 0, 0.2]) { g.moveTo(-s * 0.48, y * CELL); g.lineTo(-s * 0.3, y * CELL * 0.8); }
+    g.stroke();
+    // Stirnband quer über den Kopf, mit Knoten am Hinterkopf
+    g.fillStyle = n.band;
+    rect(-CELL * 0.2, -s / 2, CELL * 0.17, s, 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.18)'; // Glanzkante
+    rect(-CELL * 0.2, -s / 2, CELL * 0.05, s, 1);
+    g.fillStyle = n.knot;
+    g.beginPath(); g.ellipse(-s / 2 + 1, 0, CELL * 0.1, CELL * 0.13, 0, 0, Math.PI * 2); g.fill();
+    // Augenschlitz
+    const slitX = CELL * 0.02, slitW = CELL * 0.27;
+    g.fillStyle = n.skin;
+    rect(slitX, -s * 0.42, slitW, s * 0.84, CELL * 0.1);
+    // Augen: schmal, Pupille schaut nach vorn; blinzeln ab und zu
+    const blink = alive && performance.now() % 3200 < 110;
+    for (const sign of [-1, 1]) {
+      const ey = sign * CELL * 0.2, ex = slitX + slitW * 0.55;
+      if (blink) {
+        g.strokeStyle = n.pupil; g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(ex - CELL * 0.09, ey); g.lineTo(ex + CELL * 0.09, ey); g.stroke();
+        continue;
+      }
+      g.fillStyle = skin.eye;
+      g.beginPath(); g.ellipse(ex, ey, CELL * 0.1, CELL * 0.065, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = n.pupil;
+      g.beginPath(); g.arc(ex + CELL * 0.035, ey, CELL * 0.04, 0, Math.PI * 2); g.fill();
+      // Braue: schräg, zur Mitte hin nach vorn gezogen (grimmiger Blick)
+      g.strokeStyle = n.brow; g.lineWidth = 1.6; g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(ex - CELL * 0.1, ey + sign * CELL * 0.11);
+      g.lineTo(ex + CELL * 0.08, ey + sign * CELL * 0.01);
+      g.stroke();
+    }
+    g.restore();
+  }
+
   /** Zeichnet eine Schlange in einen beliebigen Kontext (Spielfeld oder Menü-Vorschau). */
   function paintSnake(g, body, d, skin, alive, phase = 0) {
     g.save();
@@ -1578,10 +1810,13 @@
       roundedCell(g, body[i].x, body[i].y, i === 0 ? 1 : 2, i === 0 ? 6 : 4);
       drawAccent(g, skin, body, i, phase);
       if (i === 1 && skin.hood) drawHood(g, skin, body, alive);
+      if (i === 1 && skin.ninja) drawNinjaRibbons(g, skin, body, alive);
     }
     const h = body[0];
     if (skin.viper) {
       drawViperHead(g, skin, h, d, alive);
+    } else if (skin.ninja) {
+      drawNinjaHead(g, skin, h, d, alive);
     } else {
       // Augen in Blickrichtung
       const cx = h.x * CELL + CELL / 2, cy = h.y * CELL + CELL / 2;
@@ -1666,7 +1901,9 @@
 
     if (game.phase === 'paused') {
       const back = game.online ? 'Spiel verlassen' : 'Menü';
-      centerText('Pause', `${keyLabel(C.keys.system.pause[0])} = weiter · ${keyLabel(C.keys.system.back[0])} = ${back}`, '#ffffff', 48);
+      const sub = isTouch ? `▶ Weiter oder ${back} unten`
+        : `${keyLabel(C.keys.system.pause[0])} = weiter · ${keyLabel(C.keys.system.back[0])} = ${back}`;
+      centerText('Pause', sub, '#ffffff', 48);
     } else {
       drawPhaseText(game.phase);
     }
@@ -1678,6 +1915,7 @@
     last = now;
     update(dt);
     syncOnline(dt);
+    updateTouchUi();
     render();
     requestAnimationFrame(frame);
   }
@@ -1688,14 +1926,20 @@
       .map((d) => `<kbd class="${d}">${keyLabel(binding[d][0])}</kbd>`).join('');
   }
   PLAYER_KEYS.forEach((binding, i) => renderKeys($(`keys-p${i + 1}`), binding));
-  const s = C.keys.system;
-  ui.menuHint.innerHTML =
-    `${kbd(s.online)} Online &nbsp;·&nbsp; ${kbd(s.pause)} Pause &nbsp;·&nbsp; ${kbd(s.back)} Menü &nbsp;·&nbsp; ${kbd(s.fullscreen)} Vollbild &nbsp;·&nbsp; ${kbd(s.mute)} Ton` +
-    ' &nbsp;·&nbsp; Namen anklicken zum Ändern<br>' +
-    `Best of ${C.versus.roundsToWin * 2 - 1}: Wer zuerst ${C.versus.roundsToWin} Runden gewinnt, holt das Match.<br>` +
-    `⚡ ${C.versus.devourStreak} Futter in Folge (ohne dass ein anderer eins frisst): Du darfst andere fressen.<br>` +
-    'Online mit 2–4 Spielern, ab 3 auf der doppelt so großen Map: Wer als Letzter übrig ist, gewinnt die Runde.' +
-    (C.singlePlayer.allowArrowKeys ? '<br>Im Einzelspieler gehen WASD und Pfeiltasten.' : '');
+  function renderMenuHint() {
+    const s = C.keys.system;
+    const controls = isTouch
+      ? 'Wischen zum Lenken (zu zweit steuert jede Bildschirmhälfte eine Schlange), Steuerkreuz im Spiel zuschaltbar' +
+        ' &nbsp;·&nbsp; Namen antippen zum Ändern<br>'
+      : `${kbd(s.online)} Online &nbsp;·&nbsp; ${kbd(s.pause)} Pause &nbsp;·&nbsp; ${kbd(s.back)} Menü &nbsp;·&nbsp; ${kbd(s.fullscreen)} Vollbild &nbsp;·&nbsp; ${kbd(s.mute)} Ton` +
+        ' &nbsp;·&nbsp; Namen anklicken zum Ändern<br>';
+    ui.menuHint.innerHTML = controls +
+      `Best of ${C.versus.roundsToWin * 2 - 1}: Wer zuerst ${C.versus.roundsToWin} Runden gewinnt, holt das Match.<br>` +
+      `⚡ ${C.versus.devourStreak} Futter in Folge (ohne dass ein anderer eins frisst): Du darfst andere fressen.<br>` +
+      'Online mit 2–4 Spielern, ab 3 auf der doppelt so großen Map: Wer als Letzter übrig ist, gewinnt die Runde.' +
+      (C.singlePlayer.allowArrowKeys && !isTouch ? '<br>Im Einzelspieler gehen WASD und Pfeiltasten.' : '');
+  }
+  setTouch(isTouch);
 
   setMap('normal');
   new ResizeObserver(() => { setupCanvas(); setupPreviews(); }).observe(canvas);

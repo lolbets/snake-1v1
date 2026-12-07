@@ -126,6 +126,10 @@ window.CONFIG = {
    * viper: Kopf mit Schlitzpupillen, Kopfzeichnung und züngelnder Zunge.
    * hood: Kobra-Nackenschild hinter dem Kopf (color, rim, face = [gelb, rot, schwarz] Muster).
    * rattle: die tail-Segmente werden als zitternde Rassel gezeichnet (ring = Farbe der Querringe).
+   * ui: Spielerfarbe für HUD, Namen und Lobby (Standard: head), z. B. wenn der Kopf sehr dunkel ist.
+   * ninja: Kopf mit Maske (Augenschlitz in skin-Farbe, schmale Augen mit Brauen), Stirnband
+   *        (band) mit Knoten (knot) und zwei im Wind flatternden Bändern.
+   *        accent type shuriken: Wurfstern mit Loch in der Mitte (Akzent-Typ für alle Skins).
    */
   skins: [
     { id: 'mint',    name: 'Minze',      head: '#7cf29a', body: ['#2fa552', '#2fa552', '#34ad58', '#34ad58'], eye: '#0b2a14',
@@ -161,6 +165,11 @@ window.CONFIG = {
       accent: { type: 'bar', color: '#e8c74a', every: 3, size: 0.14 },
       viper: { iris: '#f2d54a', mark: '#4a2a6e', tongue: '#d83a4a' },
       hood: { color: '#8a5cc2', rim: '#4a2a6e', face: ['#f2d54a', '#d8344a', '#1a0b26'] }, // Nackenschild
+    },
+    { id: 'ninja', name: 'Ninja', head: '#3a3f4e', body: ['#353a48', '#353a48', '#3a3f4e', '#3a3f4e'],
+      eye: '#f2f2f2', ui: '#e8424f',
+      accent: { type: 'shuriken', color: ['#c3cad6', '#9aa3b2'], rim: '#4a5160', every: 3, size: 0.27 },
+      ninja: { band: '#d8344a', knot: '#a8202f', skin: '#e3bf94', pupil: '#14161c', brow: '#14161c' },
     },
   ],
 
