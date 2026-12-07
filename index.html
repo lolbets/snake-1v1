@@ -54,6 +54,7 @@
           <button type="button" id="btn-2p"><kbd>2</kbd> 2 Spieler</button>
           <button type="button" id="btn-online"><kbd>4</kbd> Online (2–4 Spieler)</button>
           <button type="button" id="btn-stats"><kbd>3</kbd> Bestenliste &amp; Statistik</button>
+          <button type="button" id="btn-wrap" class="secondary" aria-pressed="false"><kbd>5</kbd> <span id="btn-wrap-label">Modus: Klassisch</span></button>
           <button type="button" id="btn-fs" class="secondary"><kbd>F</kbd> <span id="btn-fs-label">Vollbild</span></button>
           <button type="button" id="btn-sound" class="secondary"><kbd>M</kbd> <span id="btn-sound-label">Ton: an</span></button>
         </div>
@@ -137,7 +138,7 @@
         <h1 class="stats-title">Bestenliste &amp; Statistik</h1>
         <div class="stats-grid">
           <div class="stats-panel">
-            <h2>Top 10 · Einzelspieler</h2>
+            <h2 id="stats-top10-title">Top 10 · Einzelspieler</h2>
             <div id="stats-top10"></div>
             <button type="button" class="danger" id="btn-reset-top10">Top 10 zurücksetzen</button>
           </div>

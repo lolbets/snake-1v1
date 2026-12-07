@@ -24,7 +24,11 @@
   const MAX_PLAYERS = 4;                          // online: Host + 3 Gäste
   const SLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => i);
 
-  const highscores = new Highscores();
+  // Eigene Bestenliste für den Modus ohne Wände (dort sind höhere Scores leichter)
+  const highscoreLists = {
+    classic: new Highscores(),
+    wrap: new Highscores({ key: 'snake_highscores_wrap', legacy: false }),
+  };
   const stats = new VersusStats(C.players.map((p) => p.name));
   const SKINS = C.skins;
   const skinById = (id) => SKINS.find((k) => k.id === id) || SKINS[0];
@@ -100,6 +104,18 @@
     return map;
   }
 
+  // ---------- Spielmodus (Wände) ----------
+  const OPTIONS_KEY = 'snake_options';
+  function loadWrapOption() {
+    try { return JSON.parse(localStorage.getItem(OPTIONS_KEY))?.wrap === true; } catch { return false; }
+  }
+  function saveWrapOption(wrap) {
+    try { localStorage.setItem(OPTIONS_KEY, JSON.stringify({ version: 1, wrap })); } catch { /* voll/gesperrt */ }
+  }
+  /** Bestenliste des aktuellen Modus. */
+  const hs = () => (game.wrap ? highscoreLists.wrap : highscoreLists.classic);
+  const modeLabel = () => (game.wrap ? 'Ohne Wände' : 'Klassisch');
+
   // ---------- Zustand ----------
   const game = {
     // menu | lobby | stats | confirm | countdown | playing | paused | roundOver | enterName | matchOver | gameOver
@@ -126,6 +142,8 @@
     matchResult: null,      // { winner, streak, notes[] }
     // Online: null oder { role: 'host'|'guest', names, skins, wins, ... } (siehe startOnline)
     online: null,
+    // Modus ohne Wände: Wer über den Rand fährt, kommt auf der gegenüberliegenden Seite heraus
+    wrap: loadWrapOption(),
     // Sicherheitsabfrage
     confirmAction: null,
     confirmReturnFocus: null,
@@ -156,6 +174,8 @@
   // ---------- Ablauf ----------
   function showMenu() {
     game.phase = 'menu';
+    game.wrap = loadWrapOption(); // Gäste haben online den Modus des Hosts übernommen
+    updateWrapLabel();
     game.snakes = [];
     game.foods = [];
     setMap('normal');
@@ -193,7 +213,7 @@
       game.points[0] = 0;
       game.foods = [];
       refillFoods();
-      game.bestAtStart = highscores.best;
+      game.bestAtStart = hs().best;
       game.recordAnnounced = false;
     } else {
       game.snakes = snakePool.slice(0, game.mode);
@@ -238,7 +258,16 @@
   }
 
   const sameCell = (a, b) => a.x === b.x && a.y === b.y;
-  const outOfBounds = (c) => c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS;
+  const outOfBounds = (c) => !game.wrap && (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS);
+  const wrapCell = (c) => ({ x: mod(c.x, COLS), y: mod(c.y, ROWS) });
+
+  /** Fahren zwei lebende Schlangen Kopf an Kopf ineinander (gleiches Zielfeld oder tauschen die Felder)? */
+  function frontal(i, j, alive) {
+    if (!alive[i] || !alive[j]) return false;
+    const a = game.snakes[i], b = game.snakes[j];
+    if (a.forfeit || b.forfeit) return false;
+    return sameCell(a.next, b.next) || (sameCell(a.next, b.head) && sameCell(b.next, a.head));
+  }
 
   /**
    * Ein Spielschritt. Erst planen ALLE lebenden Schlangen ihren Zug, dann werden
@@ -249,7 +278,11 @@
   function step() {
     const snakes = game.snakes;
     const alive = snakes.map((s) => s.alive);
-    snakes.forEach((s, i) => { if (alive[i]) s.planMove(); });
+    snakes.forEach((s, i) => {
+      if (!alive[i]) return;
+      s.planMove();
+      if (game.wrap) s.next = wrapCell(s.next);
+    });
 
     // Index des Futters, das die Schlange frisst (-1 = keins)
     const eats = snakes.map((s, i) => (alive[i] ? game.foods.findIndex((f) => sameCell(s.next, f)) : -1));
@@ -258,11 +291,30 @@
       return s.bodyAfterMove(eats[i] >= 0);
     });
 
+    // Frontalzusammenstoß: Die längere Schlange frisst die kürzere (gleich lang = beide raus).
+    // Hat einer die Fresser-Fähigkeit, gilt die (siehe unten), nicht die Länge.
+    const headOnEater = snakes.map(() => -1); // Index der Schlange, die diese frontal frisst
+    let headOn = false;
+    for (let i = 0; i < snakes.length; i++) {
+      for (let j = i + 1; j < snakes.length; j++) {
+        if (!frontal(i, j, alive)) continue;
+        headOn = true;
+        const [a, b] = [snakes[i], snakes[j]];
+        if (a.powered || b.powered || a.body.length === b.body.length) continue;
+        const [big, small] = a.body.length > b.body.length ? [i, j] : [j, i];
+        const prev = headOnEater[small];
+        if (prev < 0 || snakes[big].body.length > snakes[prev].body.length) headOnEater[small] = big;
+      }
+    }
+    // Wer frontal gefressen wird, ist kein Hindernis mehr
+    headOnEater.forEach((e, j) => { if (e >= 0) future[j] = []; });
+
     // Fresser-Fähigkeit: Wer eine lebende Schlange trifft, frisst sie, statt selbst zu sterben
     const prey = snakes.map(() => []);
     const dies = snakes.map((s, i) => {
       if (!alive[i]) return false;
       if (s.forfeit) return true; // online: Spieler hat das Spiel verlassen
+      if (headOnEater[i] >= 0) return true;
       const h = s.next;
       if (outOfBounds(h)) return true;
       return future.some((body, j) => {
@@ -276,19 +328,20 @@
       });
     });
     const devoured = []; // [Fresser, Opfer]
+    headOnEater.forEach((e, j) => {
+      if (e < 0) return;
+      snakes[j].eaten = true;
+      devoured.push([e, j]);
+    });
     prey.forEach((list, i) => {
       if (dies[i]) return;
       for (const j of new Set(list)) {
+        if (snakes[j].eaten) continue;
         dies[j] = true;
         snakes[j].eaten = true;
         devoured.push([i, j]);
       }
     });
-
-    const headOn = snakes.length === 2 && (
-      sameCell(snakes[0].next, snakes[1].next) ||
-      (sameCell(snakes[0].next, snakes[1].head) && sameCell(snakes[1].next, snakes[0].head))
-    );
 
     const eatenFood = new Set();
     snakes.forEach((s, i) => {
@@ -321,7 +374,7 @@
         endRound(w, victims.length ? `${playerName(w)} hat ${victims.join(' und ')} gefressen!`
           : snakes.length > 2 ? 'Als Letzte übrig!' : '');
       } else if (living.length === 0) {
-        endRound(null, headOn ? 'Frontalzusammenstoß'
+        endRound(null, headOn ? 'Frontalzusammenstoß – gleich lang'
           : snakes.length === 2 ? 'Beide sind gleichzeitig gecrasht' : 'Alle sind gleichzeitig gecrasht');
       } else if (!game.foods.length) {
         endRound(null, 'Spielfeld voll');
@@ -377,16 +430,16 @@
     const score = game.points[0];
     game.boardFull = boardFull;
     setTimeout(() => play(boardFull ? 'boardFull' : 'gameOver'), boardFull ? 0 : 350);
-    if (highscores.qualifies(score)) showNameEntry(score);
+    if (hs().qualifies(score)) showNameEntry(score);
     else showGameOver(score, 0);
   }
 
   function showNameEntry(score) {
     game.phase = 'enterName';
-    const expectedRank = 1 + highscores.entries.filter((e) => e.score >= score).length;
+    const expectedRank = 1 + hs().entries.filter((e) => e.score >= score).length;
     ui.nameEntrySub.textContent = `${score} Punkte – das ist Platz ${expectedRank} von ${Highscores.MAX_ENTRIES}!`;
     const input = ui.nameEntryInput;
-    input.value = highscores.lastName;
+    input.value = hs().lastName;
     showOverlay('nameEntry');
     // Kurz sperren: Wer beim Crash noch eine Richtungstaste drückt, tippt sonst ins Feld
     input.readOnly = true;
@@ -401,8 +454,8 @@
     const score = game.points[0];
     const typed = (name ?? '').trim();
     const rank = typed
-      ? highscores.add(typed, score)
-      : highscores.add(Highscores.ANONYMOUS, score, { rememberName: false });
+      ? hs().add(typed, score)
+      : hs().add(Highscores.ANONYMOUS, score, { rememberName: false });
     ui.nameEntryInput.blur();
     showGameOver(score, rank);
   }
@@ -416,7 +469,7 @@
       ? `Platz <b>${rank}</b> von ${Highscores.MAX_ENTRIES}`
       : `Nicht in den Top ${Highscores.MAX_ENTRIES}`;
     ui.resultExtra.innerHTML =
-      `<p class="result-lines">Dein Score: <b>${score}</b> &nbsp;/&nbsp; Bester Score: <b>${highscores.best}</b>` +
+      `<p class="result-lines">Dein Score: <b>${score}</b> &nbsp;/&nbsp; Bester Score: <b>${hs().best}</b>` +
       ` &nbsp;/&nbsp; ${place}</p>` +
       top10Table(rank) +
       unlockNotes(unlockedWithSound(checkUnlocks()));
@@ -428,7 +481,7 @@
 
   function top10Table(highlightRank = 0) {
     const medal = ['gold', 'silver', 'bronze'];
-    const rows = highscores.entries.map((e, i) => {
+    const rows = hs().entries.map((e, i) => {
       const cls = [medal[i] || '', i + 1 === highlightRank ? 'is-new' : ''].join(' ').trim();
       return `<tr class="${cls}"><td class="rank">${i + 1}.</td><td class="name">${esc(e.name)}</td>` +
         `<td class="num">${e.score}</td><td class="num date">${esc(e.date)}</td></tr>`;
@@ -575,7 +628,7 @@
       hp[0].root.classList.remove('out');
       hp[1].root.classList.add('is-hidden');
       hp[2].root.hidden = hp[3].root.hidden = true;
-      ui.round.textContent = 'Highscore';
+      ui.round.textContent = game.wrap ? 'Highscore · Ohne Wände' : 'Highscore';
       ui.score.textContent = Math.max(game.bestAtStart, game.points[0]); // läuft nach Rekord mit
       ui.total.innerHTML = '';
       return;
@@ -591,13 +644,13 @@
       h.root.classList.toggle('out', game.mode > 2 && !!game.snakes[i] && !game.snakes[i].alive);
     });
     if (game.mode === 2) {
-      ui.round.textContent = `Runde ${game.round} · Best of ${C.versus.roundsToWin * 2 - 1}`;
+      ui.round.textContent = `Runde ${game.round} · Best of ${C.versus.roundsToWin * 2 - 1}${game.wrap ? ' · Ohne Wände' : ''}`;
       ui.score.textContent = `${game.roundWins[0]} : ${game.roundWins[1]}`;
       ui.total.innerHTML = `Gesamt: ${totalScoreHtml()}`;
     } else {
       const ids = SLOTS.slice(0, game.mode);
       const colored = (arr) => ids.map((i) => `<span style="color:${playerColor(i)}">${arr[i]}</span>`).join(' : ');
-      ui.round.textContent = `Runde ${game.round} · ${C.versus.roundsToWin} Siege gewinnen`;
+      ui.round.textContent = `Runde ${game.round} · ${C.versus.roundsToWin} Siege gewinnen${game.wrap ? ' · Ohne Wände' : ''}`;
       ui.score.innerHTML = colored(game.roundWins);
       ui.total.innerHTML = `Matches: ${colored(game.online.wins)}`;
     }
@@ -608,7 +661,7 @@
   function checkUnlocks() {
     const p = stats.players;
     const value = {
-      highscore: highscores.best,
+      highscore: highscoreLists.classic.best, // Gold gibt es nur mit Wänden
       streak: Math.max(...p.map((x) => x.bestStreak)),
       longestSnake: Math.max(...p.map((x) => x.longestSnake)),
       matches: p[0].matchesWon + p[1].matchesWon,
@@ -701,6 +754,7 @@
 
   function renderStats() {
     ui.statsTop10.innerHTML = top10Table();
+    $('stats-top10-title').textContent = `Top 10 · Einzelspieler · ${modeLabel()}`;
     const p = stats.players;
     const row = (label, key) =>
       `<tr><td>${label}</td><td class="num">${p[0][key]}</td><td class="num">${p[1][key]}</td></tr>`;
@@ -770,6 +824,7 @@
         else if (isKey('twoPlayer', code)) startMatch(2);
         else if (isKey('stats', code)) openStats();
         else if (isKey('online', code)) openLobby();
+        else if (isKey('wrap', code)) toggleWrap();
         else navigate(code);
         return;
 
@@ -864,6 +919,7 @@
   onClick('btn-1p', () => startMatch(1));
   onClick('btn-2p', () => startMatch(2));
   onClick('btn-stats', () => openStats());
+  onClick('btn-wrap', () => toggleWrap());
   onClick('btn-online', () => openLobby());
   onClick('btn-host', () => hostRoom());
   onClick('btn-join', () => joinRoom());
@@ -887,7 +943,7 @@
     $(`skin-next-${n}`).addEventListener('click', () => cycleSkin(i, 1));
   });
   onClick('btn-reset-top10', () => openConfirm(
-    'Top-10-Bestenliste wirklich löschen?', () => highscores.reset(), 'btn-reset-top10'));
+    `Top-10-Bestenliste (${modeLabel()}) wirklich löschen?`, () => hs().reset(), 'btn-reset-top10'));
   onClick('btn-reset-versus', () => openConfirm(
     '1v1-Statistik wirklich zurücksetzen? (Namen bleiben erhalten)', () => stats.reset(), 'btn-reset-versus'));
   onClick('btn-confirm-yes', () => closeConfirm(true));
@@ -1041,7 +1097,7 @@
   // ---------- Online (PeerJS, siehe js/net.js) ----------
   // Der Host ist Spieler 1 und rechnet das Spiel wie lokal. Bis zu 3 Gäste (Spieler 2–4)
   // schicken nur Richtungen und zeigen den Zustand an, den der Host nach jedem Tick sendet.
-  const PROTOCOL = 3;      // bei inkompatiblen Änderungen am Nachrichtenformat erhöhen
+  const PROTOCOL = 4;      // bei inkompatiblen Änderungen am Nachrichtenformat erhöhen
   const SYNC_MS = 100;     // spätestens so oft Zustand senden (Countdown, Pause …)
   const NET_ERRORS = {
     'peer-unavailable': 'Raum nicht gefunden. Stimmt der Code?',
@@ -1277,7 +1333,7 @@
     const skinIds = room.players.map((p) => p.skin);
     const peers = room.players.map((p) => p.id);
     room.players.forEach((p, i) => {
-      if (i > 0) net.send({ t: 'welcome', v: PROTOCOL, names, skins: skinIds, you: i }, p.id);
+      if (i > 0) net.send({ t: 'welcome', v: PROTOCOL, names, skins: skinIds, you: i, wrap: game.wrap }, p.id);
     });
     startOnline('host', names, skinIds, 0, peers);
     startMatch(names.length);
@@ -1286,6 +1342,7 @@
   /** Gast: Match beginnt, ab jetzt kommen Zustände vom Host. */
   function joinMatch(m) {
     startOnline('guest', m.names, m.skins, m.you);
+    game.wrap = !!m.wrap; // es gilt der Modus des Hosts (eigene Einstellung kommt im Menü zurück)
     const n = m.names.length;
     game.mode = n;
     game.round = 0;
@@ -1385,6 +1442,7 @@
       timer: game.timer,
       matchDecided: game.matchDecided,
       roundMessage: game.roundMessage,
+      wrap: game.wrap,
       wins: game.online.wins,
       left: game.online.left,
       winner: game.matchResult?.winner ?? null,
@@ -1399,7 +1457,7 @@
     const prev = game.phase;
     Object.assign(game, {
       phase: m.phase, round: m.round, roundWins: m.roundWins, points: m.points, foods: m.foods,
-      timer: m.timer, matchDecided: m.matchDecided, roundMessage: m.roundMessage,
+      timer: m.timer, matchDecided: m.matchDecided, roundMessage: m.roundMessage, wrap: !!m.wrap,
     });
     game.online.wins = m.wins;
     game.online.left = m.left;
@@ -1427,6 +1485,20 @@
       o.sentRound = game.round;
     }
   }
+
+  // ---------- Modus ohne Wände ----------
+  function toggleWrap() {
+    if (game.phase !== 'menu') return;
+    game.wrap = !game.wrap;
+    saveWrapOption(game.wrap);
+    play('select');
+    updateWrapLabel();
+  }
+  function updateWrapLabel() {
+    $('btn-wrap-label').textContent = `Modus: ${modeLabel()}`;
+    $('btn-wrap').setAttribute('aria-pressed', String(game.wrap));
+  }
+  updateWrapLabel();
 
   // ---------- Ton ----------
   function toggleSound() {
@@ -1514,6 +1586,15 @@
 
   const mod = (n, m) => ((n % m) + m) % m;
 
+  /**
+   * Richtung von Feld a zu Nachbarfeld b (-1, 0, 1). Ohne Wände liegen Nachbarn auch
+   * an gegenüberliegenden Rändern: Ein Sprung über mehr als ein Feld zeigt in die Gegenrichtung.
+   */
+  const stepSign = (a, b) => {
+    const d = b - a;
+    return Math.abs(d) > 1 ? -Math.sign(d) : Math.sign(d);
+  };
+
   /** Rassel o. ä.: Anzahl der Schwanzsegmente (nie mehr als die Hälfte des Körpers). */
   const tailCount = (skin, len) => (skin.tail ? Math.min(skin.tail.length, Math.floor((len - 1) / 2)) : 0);
 
@@ -1598,6 +1679,19 @@
         ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
       }
     }
+    if (game.wrap && game.phase !== 'menu') drawPortalEdge();
+  }
+
+  /** Ohne Wände: gestrichelter, langsam wandernder Rand zeigt, dass man durchfahren kann. */
+  function drawPortalEdge() {
+    const w = COLS * CELL, h = ROWS * CELL;
+    ctx.save();
+    ctx.strokeStyle = C.colors.portal;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([CELL * 0.5, CELL * 0.5]);
+    ctx.lineDashOffset = -(performance.now() / 60) % CELL;
+    ctx.strokeRect(1, 1, w - 2, h - 2);
+    ctx.restore();
   }
 
   function drawFood(f) {
@@ -1617,7 +1711,7 @@
   function drawRattleSegment(g, skin, body, i, fromEnd, count, alive) {
     const c = body[i];
     const p = body[i - 1]; // Richtung zum Körper hin
-    const ax = Math.sign(c.x - p.x), ay = Math.sign(c.y - p.y); // zeigt zur Spitze
+    const ax = stepSign(p.x, c.x), ay = stepSign(p.y, c.y); // zeigt zur Spitze
     const t = performance.now();
     const strength = (count - fromEnd) / count; // Spitze zittert am stärksten
     const shake = alive ? Math.sin(t / 22) * CELL * 0.09 * strength : 0;
@@ -1694,7 +1788,7 @@
   function drawHood(g, skin, body, alive) {
     const hd = skin.hood;
     const c = body[1], h = body[0];
-    const fx = Math.sign(h.x - c.x), fy = Math.sign(h.y - c.y); // Richtung zum Kopf
+    const fx = stepSign(c.x, h.x), fy = stepSign(c.y, h.y); // Richtung zum Kopf
     if (!fx && !fy) return;
     const px = -fy, py = fx; // quer zur Laufrichtung
     const flare = alive ? 1 + Math.sin(performance.now() / 400) * 0.05 : 1;
@@ -1735,7 +1829,7 @@
   function drawNinjaRibbons(g, skin, body, alive) {
     const n = skin.ninja;
     const h = body[0], c = body[1];
-    const bx = Math.sign(c.x - h.x), by = Math.sign(c.y - h.y); // vom Kopf nach hinten
+    const bx = stepSign(h.x, c.x), by = stepSign(h.y, c.y); // vom Kopf nach hinten
     if (!bx && !by) return;
     const px = -by, py = bx;
     const t = performance.now();
@@ -1954,6 +2048,8 @@
     ui.menuHint.innerHTML = controls +
       `Best of ${C.versus.roundsToWin * 2 - 1}: Wer zuerst ${C.versus.roundsToWin} Runden gewinnt, holt das Match.<br>` +
       `⚡ ${C.versus.devourStreak} Futter in Folge (ohne dass ein anderer eins frisst): Du darfst andere fressen.<br>` +
+      'Kopf an Kopf frisst die längere Schlange die kürzere. ' +
+      `${isTouch ? '' : `${kbd(s.wrap)} `}Modus „Ohne Wände“: Am Rand kommst du auf der anderen Seite wieder heraus.<br>` +
       'Online mit 2–4 Spielern, ab 3 auf der doppelt so großen Map: Wer als Letzter übrig ist, gewinnt die Runde.' +
       (C.singlePlayer.allowArrowKeys && !isTouch ? '<br>Im Einzelspieler gehen WASD und Pfeiltasten.' : '');
   }
@@ -1966,5 +2062,5 @@
   requestAnimationFrame(frame);
 
   // Für Tests in der Konsole
-  window.__snakeGame = { game, step, startMatch, showMenu, highscores, stats, skins, checkUnlocks };
+  window.__snakeGame = { game, step, startMatch, showMenu, highscoreLists, stats, skins, checkUnlocks };
 })();

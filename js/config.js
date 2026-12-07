@@ -64,6 +64,7 @@ window.CONFIG = {
       twoPlayer: ['Digit2', 'Numpad2'],
       stats: ['Digit3', 'Numpad3'],  // Bestenliste & Statistik
       online: ['Digit4', 'Numpad4'], // Online mit 2–4 Spielern (PeerJS)
+      wrap: ['Digit5', 'Numpad5'],   // Modus umschalten: Klassisch / Ohne Wände
       pause: ['KeyP'],
       confirm: ['Space'],   // neues Match / neues Spiel
       back: ['Escape'],     // zurück zum Menü
@@ -178,5 +179,6 @@ window.CONFIG = {
     boardB: '#171e29',
     food: '#ff5d5d',
     foodGlow: 'rgba(255, 93, 93, 0.35)',
+    portal: 'rgba(120, 200, 255, 0.55)', // Rand im Modus ohne Wände
   },
 };

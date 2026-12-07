@@ -75,9 +75,10 @@
     static ANONYMOUS = 'Anonym';
     static LEGACY_KEY = 'snake1v1.highscore'; // alter Einzelwert aus der ersten Version
 
-    constructor() {
+    /** @param {{key?: string, legacy?: boolean}} opts  eigene Liste je Spielmodus (z. B. ohne Wände) */
+    constructor({ key = 'snake_highscores', legacy = true } = {}) {
       this.store = new VersionedStore({
-        key: 'snake_highscores',
+        key,
         version: 1,
         createDefault: () => ({ lastName: '', entries: [] }),
         normalize: (d) => {
@@ -98,7 +99,7 @@
         },
       });
       this.data = this.store.load();
-      this.importLegacy();
+      if (legacy) this.importLegacy();
     }
 
     /** Punkte absteigend, bei Gleichstand der ältere Eintrag zuerst. */

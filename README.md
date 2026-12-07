@@ -18,7 +18,7 @@ Danach http://127.0.0.1:8123 öffnen und im Menü **2** (oder den Button „2 Sp
 |---|---|---|
 | Bewegen | W / A / S / D | Pfeiltasten |
 
-Menü: `1` = 1 Spieler · `2` = 2 Spieler · `3` = Bestenliste & Statistik · `4` = Online (2–4 Spieler).
+Menü: `1` = 1 Spieler · `2` = 2 Spieler · `3` = Bestenliste & Statistik · `4` = Online (2–4 Spieler) · `5` = Modus umschalten (Klassisch / Ohne Wände).
 
 `P` = Pause · `Esc` = Menü · `Leertaste` = neues Match nach Spielende · `F` = Vollbild (nicht während einer laufenden Runde, weil F direkt neben D liegt) · `M` = Ton an/aus.
 Im Einzelspieler-Modus steuern WASD und die Pfeiltasten dieselbe Schlange.
@@ -41,6 +41,14 @@ Online spielst du mit dem Namen und Skin von Spieler 1, alle steuern mit WASD od
 - Alle müssen dieselbe Spielversion geladen haben (sonst kommt „verschiedene Spielversionen“).
 - Welche Map bei wie vielen Spielern gilt, steht in `CONFIG.mapForPlayers`. Maße, Startpositionen und Futteranzahl stehen in `CONFIG.maps`.
 - Netzwerkcode: `js/net.js` (Verbindungen, Raum-Code, Ping/Timeout), Lobby und Spielseite im Abschnitt „Online“ in `js/game.js`.
+
+## Modus „Ohne Wände“
+
+Im Menü schaltet `5` (oder der Button „Modus“) zwischen **Klassisch** und **Ohne Wände** um. Ohne Wände fährst du über den Rand und kommst auf der gegenüberliegenden Seite wieder heraus (gestrichelter Rand). Der eigene Körper und andere Schlangen bleiben tödlich. Die Einstellung gilt für alle Modi und wird gespeichert. Online gilt der Modus des Hosts. Der Einzelspieler hat ohne Wände eine eigene Top 10 (die Statistik-Seite zeigt die Liste des gewählten Modus). Gold wird nur mit Wänden freigeschaltet.
+
+## Frontalzusammenstoß
+
+Fahren zwei Schlangen Kopf an Kopf ineinander (gleiches Zielfeld oder sie tauschen die Felder), frisst die längere die kürzere. Sind beide gleich lang, scheiden beide aus (zu zweit: Unentschieden). Hat eine der beiden die Fresser-Fähigkeit, gewinnt sie unabhängig von der Länge. Mit 3–4 Spielern läuft die Runde weiter.
 
 ## Fresser-Fähigkeit (1v1)
 
