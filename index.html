@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Snake 1v1</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="hud" id="hud" hidden>
+      <div class="hud-player p1" id="hud-p1">
+        <span class="hud-name" id="hud-p1-name">Spieler 1</span>
+        <span class="hud-points" id="hud-p1-points">0</span>
+        <span class="hud-pips" id="hud-p1-pips"></span>
+      </div>
+      <div class="hud-center">
+        <span class="hud-round" id="hud-round"></span>
+        <span class="hud-score" id="hud-score"></span>
+        <span class="hud-total" id="hud-total"></span>
+      </div>
+      <div class="hud-player p2" id="hud-p2">
+        <span class="hud-name" id="hud-p2-name">Spieler 2</span>
+        <span class="hud-points" id="hud-p2-points">0</span>
+        <span class="hud-pips" id="hud-p2-pips"></span>
+      </div>
+    </header>
+
+    <div class="stage">
+      <canvas id="board"></canvas>
+      <div class="toast" id="toast" aria-live="polite">Neuer Rekord!</div>
+
+      <!-- Hauptmenü -->
+      <section class="overlay" id="menu">
+        <h1>Snake <span>1v1</span></h1>
+        <div class="menu-buttons">
+          <button type="button" id="btn-1p"><kbd>1</kbd> 1 Spieler</button>
+          <button type="button" id="btn-2p"><kbd>2</kbd> 2 Spieler</button>
+          <button type="button" id="btn-online"><kbd>4</kbd> Online 1v1</button>
+          <button type="button" id="btn-stats"><kbd>3</kbd> Bestenliste &amp; Statistik</button>
+          <button type="button" id="btn-fs" class="secondary"><kbd>F</kbd> <span id="btn-fs-label">Vollbild</span></button>
+          <button type="button" id="btn-sound" class="secondary"><kbd>M</kbd> <span id="btn-sound-label">Ton: an</span></button>
+        </div>
+        <div class="controls">
+          <div class="control-card p1">
+            <input class="name-input" id="name-p1" maxlength="10" spellcheck="false" autocomplete="off" aria-label="Name Spieler 1" />
+            <div class="skin-picker">
+              <button type="button" class="skin-arrow" id="skin-prev-p1" aria-label="Vorheriger Skin Spieler 1">◀</button>
+              <div class="skin-view">
+                <canvas class="skin-preview" id="skin-preview-p1"></canvas>
+                <span class="skin-label" id="skin-label-p1"></span>
+              </div>
+              <button type="button" class="skin-arrow" id="skin-next-p1" aria-label="Nächster Skin Spieler 1">▶</button>
+            </div>
+            <div class="keys" id="keys-p1"></div>
+          </div>
+          <div class="control-card p2">
+            <input class="name-input" id="name-p2" maxlength="10" spellcheck="false" autocomplete="off" aria-label="Name Spieler 2" />
+            <div class="skin-picker">
+              <button type="button" class="skin-arrow" id="skin-prev-p2" aria-label="Vorheriger Skin Spieler 2">◀</button>
+              <div class="skin-view">
+                <canvas class="skin-preview" id="skin-preview-p2"></canvas>
+                <span class="skin-label" id="skin-label-p2"></span>
+              </div>
+              <button type="button" class="skin-arrow" id="skin-next-p2" aria-label="Nächster Skin Spieler 2">▶</button>
+            </div>
+            <div class="keys" id="keys-p2"></div>
+          </div>
+        </div>
+        <p class="hint" id="menu-hint"></p>
+      </section>
+
+      <!-- Online-Lobby -->
+      <section class="overlay" id="online" hidden>
+        <h1>Online <span>1v1</span></h1>
+        <p class="result-sub">Du spielst mit Name und Skin von Spieler 1.</p>
+        <div class="menu-buttons">
+          <button type="button" id="btn-host">Raum erstellen</button>
+        </div>
+        <div class="room-code" id="room-code" hidden></div>
+        <div class="join-row">
+          <input class="join-input" id="join-code" maxlength="4" spellcheck="false" autocomplete="off" placeholder="CODE" aria-label="Raum-Code" />
+          <div class="menu-buttons"><button type="button" id="btn-join">Beitreten</button></div>
+        </div>
+        <p class="online-status" id="online-status" aria-live="polite"></p>
+        <div class="menu-buttons">
+          <button type="button" class="secondary" id="btn-online-back">Zurück</button>
+        </div>
+        <p class="hint">Einer erstellt einen Raum und gibt dem anderen den Code.<br>Beide steuern mit WASD oder den Pfeiltasten.</p>
+      </section>
+
+      <!-- Namenseingabe nach Game Over (Einzelspieler) -->
+      <section class="overlay" id="name-entry" hidden>
+        <h1>Game Over</h1>
+        <p class="result-sub" id="name-entry-sub"></p>
+        <label class="name-entry-label" for="name-entry-input">Dein Name für die Bestenliste</label>
+        <input class="name-entry-input" id="name-entry-input" maxlength="10" spellcheck="false" autocomplete="off" />
+        <p class="hint"><kbd>Enter</kbd> speichern &nbsp;·&nbsp; <kbd>Esc</kbd> überspringen (als „Anonym“)</p>
+      </section>
+
+      <!-- Game Over / Siegerbildschirm -->
+      <section class="overlay scrollable" id="result" hidden>
+        <h1 id="result-title"></h1>
+        <p class="result-sub" id="result-sub"></p>
+        <div class="result-extra" id="result-extra"></div>
+        <p class="hint" id="result-hint"></p>
+      </section>
+
+      <!-- Bestenliste & Statistik -->
+      <section class="overlay scrollable" id="stats" hidden>
+        <h1 class="stats-title">Bestenliste &amp; Statistik</h1>
+        <div class="stats-grid">
+          <div class="stats-panel">
+            <h2>Top 10 · Einzelspieler</h2>
+            <div id="stats-top10"></div>
+            <button type="button" class="danger" id="btn-reset-top10">Top 10 zurücksetzen</button>
+          </div>
+          <div class="stats-panel">
+            <h2>1v1-Statistik</h2>
+            <div id="stats-versus"></div>
+            <button type="button" class="danger" id="btn-reset-versus">Statistik zurücksetzen</button>
+          </div>
+        </div>
+        <div class="menu-buttons">
+          <button type="button" id="btn-stats-back">Zurück</button>
+        </div>
+        <p class="hint">Pfeiltasten wählen · <kbd>Enter</kbd> bestätigen · <kbd>Esc</kbd> zurück</p>
+      </section>
+
+      <!-- Sicherheitsabfrage -->
+      <section class="overlay confirm" id="confirm" hidden role="alertdialog" aria-labelledby="confirm-text">
+        <div class="confirm-box">
+          <h2 id="confirm-text"></h2>
+          <p class="hint">Das lässt sich nicht rückgängig machen.</p>
+          <div class="menu-buttons">
+            <button type="button" id="btn-confirm-no">Abbrechen</button>
+            <button type="button" class="danger" id="btn-confirm-yes">Zurücksetzen</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/snake.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
+  <script src="js/net.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

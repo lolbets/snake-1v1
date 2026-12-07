@@ -1,0 +1,140 @@
+/*
+ * Zentrale Konfiguration: Spielfeld, Tempo, Farben und Tastenbelegung.
+ * Tasten werden als KeyboardEvent.code angegeben (physische Taste, unabhängig
+ * vom Tastaturlayout). Pro Aktion sind mehrere Tasten erlaubt.
+ */
+window.CONFIG = {
+  grid: {
+    cols: 31,      // ungerade + Startpositionen punktsymmetrisch => faire Wege zum ersten Futter
+    rows: 21,
+    cellSize: 22,  // Pixel pro Feld (wird per CSS skaliert)
+  },
+
+  timing: {
+    tickMs: 110,           // Zeit pro Spielschritt
+    countdownSteps: 3,     // 3-2-1
+    countdownStepMs: 800,
+    roundResultMs: 2200,   // wie lange "Spieler X gewinnt die Runde!" sichtbar ist
+  },
+
+  // Maximale Anzahl gepufferter Richtungswechsel pro Spieler (einer wird pro Tick verbraucht)
+  inputBufferSize: 2,
+
+  keys: {
+    player1: {
+      up: ['KeyW'],
+      down: ['KeyS'],
+      left: ['KeyA'],
+      right: ['KeyD'],
+    },
+    player2: {
+      up: ['ArrowUp'],
+      down: ['ArrowDown'],
+      left: ['ArrowLeft'],
+      right: ['ArrowRight'],
+    },
+    system: {
+      onePlayer: ['Digit1', 'Numpad1'],
+      twoPlayer: ['Digit2', 'Numpad2'],
+      stats: ['Digit3', 'Numpad3'],  // Bestenliste & Statistik
+      online: ['Digit4', 'Numpad4'], // Online-1v1 (PeerJS)
+      pause: ['KeyP'],
+      confirm: ['Space'],   // neues Match / neues Spiel
+      back: ['Escape'],     // zurück zum Menü
+      fullscreen: ['KeyF'], // Vollbild an/aus
+      mute: ['KeyM'],       // Ton an/aus
+    },
+    // Menüs: Auswahl bewegen (Enter bestätigt, Esc geht zurück)
+    menuPrev: ['ArrowUp', 'ArrowLeft'],
+    menuNext: ['ArrowDown', 'ArrowRight'],
+    // Diese Tasten scrollen sonst die Seite
+    preventDefault: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'],
+  },
+
+  singlePlayer: {
+    allowArrowKeys: true, // im Einzelspieler steuern WASD und Pfeiltasten dieselbe Schlange
+    start: { x: 6, y: 10, dir: 'right', length: 3 },
+  },
+
+  versus: {
+    roundsToWin: 3,          // Best-of-5
+    firstFoodCentered: true, // erstes Futter jeder Runde exakt in der Mitte (fair)
+    // Fresser-Fähigkeit: Wer so viele Futter in Folge frisst, ohne dass der Gegner dazwischen
+    // eines bekommt, darf in den Gegner hineinfahren und ihn fressen (gewinnt die Runde).
+    // Die Fähigkeit bleibt, bis der Gegner wieder ein Futter frisst.
+    devourStreak: 3,
+  },
+
+  players: [
+    {
+      name: 'Spieler 1',
+      skin: 'mint',   // Standard-Skin
+      start: { x: 6, y: 7, dir: 'right', length: 3 },
+      colors: { head: '#7cf29a', body: '#2fa552', eye: '#0b2a14' },
+    },
+    {
+      name: 'Spieler 2',
+      skin: 'ocean',
+      start: { x: 24, y: 13, dir: 'left', length: 3 },
+      colors: { head: '#8cc2ff', body: '#2f6fd8', eye: '#0a1d3d' },
+    },
+  ],
+
+  /*
+   * Skins: body ist eine Liste von Farben, die Segment für Segment durchlaufen wird
+   * (eine Farbe = einfarbig, [a, a, b] = Bänder). body: 'rainbow' = Farbverlauf.
+   * Das Muster ist am Spielfeld verankert: Ein Feld behält seine Farbe, solange die
+   * Schlange darüberläuft (kein Flackern). Benachbarte Körperfarben deshalb nur
+   * leicht unterschiedlich wählen; Kontrast gehört in die kleinen Akzente.
+   * accent: kleines Detail auf den Körpersegmenten (nicht auf dem Kopf)
+   *   type:  dot (Punkt) | diamond (Raute) | bar (Querstreifen) | shine (Glanzpunkt)
+   *   color: Farbe oder Liste von Farben (wechseln von Akzent zu Akzent)
+   *   every: nur auf jedem n-ten Segment (Standard 1)
+   *   size:  Größe relativ zur Feldgröße (optional), rim: Randfarbe (nur diamond)
+   * unlock: { type, min, text } -> erst freigeschaltet, wenn der Wert erreicht ist.
+   *   type: highscore (Einzelspieler-Bestwert), streak (längste 1v1-Siegesserie),
+   *         longestSnake (längste Schlange im 1v1), matches (1v1-Matches insgesamt)
+   * Freigeschaltete Skins bleiben es, auch wenn Bestenliste/Statistik zurückgesetzt werden.
+   * owner: 'Name' -> nur wählbar, wenn der Spielername so lautet (Groß-/Kleinschreibung egal).
+   * tail: Farben der letzten Segmente (z. B. Rassel), vom Schwanzende aus gezählt.
+   * viper: Kopf mit Schlitzpupillen, Kopfzeichnung und züngelnder Zunge.
+   * rattle: die tail-Segmente werden als zitternde Rassel gezeichnet (ring = Farbe der Querringe).
+   */
+  skins: [
+    { id: 'mint',    name: 'Minze',      head: '#7cf29a', body: ['#2fa552', '#2fa552', '#34ad58', '#34ad58'], eye: '#0b2a14',
+      accent: { type: 'dot', color: '#5fd37f', every: 2, size: 0.11 } },
+    { id: 'ocean',   name: 'Ozean',      head: '#8cc2ff', body: ['#2f6fd8', '#2f6fd8', '#3577df', '#3577df'], eye: '#0a1d3d',
+      accent: { type: 'shine', color: 'rgba(200, 228, 255, 0.55)' } },
+    { id: 'lava',    name: 'Lava',       head: '#ffb36b', body: ['#e0532f', '#d84b2a'], eye: '#3a1206',
+      accent: { type: 'dot', color: ['#ffb36b', '#ff8a4a'], every: 3, size: 0.14 } },
+    { id: 'violet',  name: 'Violett',    head: '#d9b0ff', body: ['#8a4fd8', '#9358df'], eye: '#22103d',
+      accent: { type: 'diamond', color: '#b987f5', every: 2, size: 0.2 } },
+    { id: 'coral',   name: 'Koralle',    head: '#ff8a7a', body: ['#e0473d'], eye: '#2a0806',
+      accent: { type: 'bar', color: ['#f2d84a', '#2e2e3a'], every: 2, size: 0.16 } },
+    { id: 'tiger',   name: 'Tiger',      head: '#ffc266', body: ['#f0922e', '#ec8c2a'], eye: '#2a1a10',
+      accent: { type: 'bar', color: '#3a2414', every: 2, size: 0.18 },
+      unlock: { type: 'longestSnake', min: 20, text: 'Schlange mit Länge 20 im 1v1' } },
+    { id: 'night',   name: 'Nacht',      head: '#c8d0ff', body: ['#3a4166', '#3e466d'], eye: '#11142a',
+      accent: { type: 'dot', color: ['#e6eaff', '#aab4ff'], every: 3, size: 0.07 },
+      unlock: { type: 'matches', min: 10, text: '10 gespielte 1v1-Matches' } },
+    { id: 'gold',    name: 'Gold',       head: '#ffe58a', body: ['#e6b422', '#dfac1f'], eye: '#3a2a00',
+      accent: { type: 'shine', color: 'rgba(255, 246, 200, 0.75)' },
+      unlock: { type: 'highscore', min: 30, text: '30 Punkte im Einzelspieler' } },
+    { id: 'rainbow', name: 'Regenbogen', head: '#ffffff', body: 'rainbow', eye: '#222222',
+      accent: { type: 'shine', color: 'rgba(255, 255, 255, 0.45)' },
+      unlock: { type: 'streak', min: 3, text: 'Siegesserie von 3 im 1v1' } },
+    { id: 'rattlesnake', name: 'Klapperschlange', head: '#c9a46a', body: ['#8a6a3f', '#836439'],
+      tail: ['#e6d3a3', '#d6be8a', '#cdb27a', '#c4a86e'], eye: '#1a0f05',
+      accent: { type: 'diamond', color: '#4a3219', rim: '#d8c08a', every: 2, size: 0.27 },
+      viper: { iris: '#e8c547', mark: '#4a3219', tongue: '#d83a4a' }, // Kopf-Akzente
+      rattle: { ring: '#8a6f45' },                                     // zitternde Rassel
+      owner: 'Luki' },
+  ],
+
+  colors: {
+    boardA: '#141a24',
+    boardB: '#171e29',
+    food: '#ff5d5d',
+    foodGlow: 'rgba(255, 93, 93, 0.35)',
+  },
+};
