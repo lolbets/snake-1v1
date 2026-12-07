@@ -569,3 +569,20 @@ html.in-game, html.in-game body {
   .overlay.confirm { z-index: 30; }
   .menu-buttons button { padding: 11px 16px; font-size: 16px; }
 }
+
+/* Online: Zurück-Button im HUD */
+.hud-leave {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid #2c3a50;
+  border-radius: 6px;
+  padding: 2px 10px;
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+.hud-leave[hidden] { display: none; }
+.hud-leave:hover, .hud-leave:focus-visible { color: var(--text); border-color: #4a6185; outline: none; }
+.hud-leave.armed { color: #fff; background: #3a1a20; border-color: #ff5d5d; }

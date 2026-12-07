@@ -567,6 +567,7 @@
 
   function updateHud() {
     const hp = ui.hudPlayers;
+    $('btn-online-leave').hidden = !game.online;
     if (game.mode === 1) {
       hp[0].name.textContent = 'Score';
       hp[0].points.textContent = game.points[0];
@@ -992,6 +993,23 @@
   });
   onClick('btn-rematch', () => { if (game.phase === 'matchOver' || game.phase === 'gameOver') requestRematch(); });
   onClick('btn-result-menu', () => { if (game.phase === 'matchOver' || game.phase === 'gameOver') leaveToMenu(); });
+  // Online: Zurück-Button im HUD (zweimal klicken, damit niemand aus Versehen geht)
+  const leaveBtn = $('btn-online-leave');
+  let leaveTimer = 0;
+  function resetLeaveBtn() {
+    clearTimeout(leaveTimer);
+    leaveTimer = 0;
+    leaveBtn.textContent = '← Zurück';
+    leaveBtn.classList.remove('armed');
+  }
+  onClick('btn-online-leave', () => {
+    if (!game.online) return;
+    if (leaveTimer) { resetLeaveBtn(); leaveToMenu(); return; }
+    leaveBtn.textContent = isHost() ? 'Für alle beenden?' : 'Wirklich verlassen?';
+    leaveBtn.classList.add('armed');
+    play('move');
+    leaveTimer = setTimeout(resetLeaveBtn, 3000);
+  });
   onClick('btn-name-save', () => submitName(ui.nameEntryInput.value));
   onClick('btn-name-skip', () => submitName(null));
 
