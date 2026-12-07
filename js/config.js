@@ -65,6 +65,7 @@ window.CONFIG = {
       stats: ['Digit3', 'Numpad3'],  // Bestenliste & Statistik
       online: ['Digit4', 'Numpad4'], // Online mit 2–4 Spielern (PeerJS)
       wrap: ['Digit5', 'Numpad5'],   // Modus umschalten: Klassisch / Ohne Wände
+      crazy: ['Digit6', 'Numpad6'],  // Crazymodus an/aus (Gegenstände statt Futter)
       pause: ['KeyP'],
       confirm: ['Space'],   // neues Match / neues Spiel
       back: ['Escape'],     // zurück zum Menü
@@ -97,6 +98,29 @@ window.CONFIG = {
   boost: {
     chance: 0.2,      // Anteil des Futters, das einen Speedboost gibt
     durationMs: 3000, // so lange hält der Boost
+  },
+
+  /*
+   * Crazymodus: Statt Futter liegen Gegenstände mit Spezialfähigkeit auf dem Feld.
+   * Sie zählen wie Futter (Punkt + ein Feld länger) und lösen zusätzlich ihren Effekt aus.
+   * weight: wie oft der Gegenstand im Vergleich zu den anderen erscheint.
+   * Im Einzelspieler gibt es keine Gegner: Dort erscheinen nur die Gegenstände aus solo.
+   */
+  crazy: {
+    items: {
+      speed:  { weight: 1, name: 'Speed' },        // doppelt so schnell
+      flash:  { weight: 1, name: 'Blendgranate' }, // alle anderen sehen kurz nichts
+      bomb:   { weight: 1, name: 'Bombe' },        // wird abgelegt und explodiert nach fuseMs
+      ice:    { weight: 1, name: 'Eis' },          // alle anderen frieren ein
+      shield: { weight: 1, name: 'Schild' },       // unverwundbar, fährt durch alles hindurch
+    },
+    solo: ['speed', 'bomb', 'shield'],
+    speedMs: 3000,
+    flashMs: 3000,   // so lange sind die anderen geblendet (erste Hälfte komplett weiß)
+    bombFuseMs: 3000,
+    bombRadius: 2,   // Felder; Körperteile im Radius werden abgetrennt, Kopf im Radius = raus
+    iceMs: 2000,
+    shieldMs: 5000,
   },
 
   players: [
@@ -188,5 +212,7 @@ window.CONFIG = {
     boostFood: '#5de0ff',
     boostFoodGlow: 'rgba(93, 224, 255, 0.4)',
     portal: 'rgba(120, 200, 255, 0.55)', // Rand im Modus ohne Wände
+    shield: '#7dffb2',
+    ice: '#bfeaff',
   },
 };

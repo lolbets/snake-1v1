@@ -28,6 +28,8 @@
   const highscoreLists = {
     classic: new Highscores(),
     wrap: new Highscores({ key: 'snake_highscores_wrap', legacy: false }),
+    crazy: new Highscores({ key: 'snake_highscores_crazy', legacy: false }),
+    crazyWrap: new Highscores({ key: 'snake_highscores_crazy_wrap', legacy: false }),
   };
   const stats = new VersusStats(C.players.map((p) => p.name));
   const SKINS = C.skins;
@@ -106,15 +108,22 @@
 
   // ---------- Spielmodus (Wände) ----------
   const OPTIONS_KEY = 'snake_options';
-  function loadWrapOption() {
-    try { return JSON.parse(localStorage.getItem(OPTIONS_KEY))?.wrap === true; } catch { return false; }
+  function loadOptions() {
+    try {
+      const o = JSON.parse(localStorage.getItem(OPTIONS_KEY));
+      return { wrap: o?.wrap === true, crazy: o?.crazy === true };
+    } catch { return { wrap: false, crazy: false }; }
   }
-  function saveWrapOption(wrap) {
-    try { localStorage.setItem(OPTIONS_KEY, JSON.stringify({ version: 1, wrap })); } catch { /* voll/gesperrt */ }
+  function saveOptions() {
+    try {
+      localStorage.setItem(OPTIONS_KEY, JSON.stringify({ version: 1, wrap: game.wrap, crazy: game.crazy }));
+    } catch { /* voll/gesperrt */ }
   }
-  /** Bestenliste des aktuellen Modus. */
-  const hs = () => (game.wrap ? highscoreLists.wrap : highscoreLists.classic);
-  const modeLabel = () => (game.wrap ? 'Ohne Wände' : 'Klassisch');
+  /** Bestenliste des aktuellen Modus (Crazy und Ohne Wände haben jeweils eigene). */
+  const hs = () => highscoreLists[game.crazy ? (game.wrap ? 'crazyWrap' : 'crazy') : (game.wrap ? 'wrap' : 'classic')];
+  const modeLabel = () => (game.crazy ? (game.wrap ? 'Crazy · Ohne Wände' : 'Crazy') : (game.wrap ? 'Ohne Wände' : 'Klassisch'));
+  /** Zusatz für die HUD-Zeile, z. B. " · Crazy · Ohne Wände" */
+  const modeSuffix = () => (game.crazy ? ' · Crazy' : '') + (game.wrap ? ' · Ohne Wände' : '');
 
   // ---------- Zustand ----------
   const game = {
@@ -143,7 +152,12 @@
     // Online: null oder { role: 'host'|'guest', names, skins, wins, ... } (siehe startOnline)
     online: null,
     // Modus ohne Wände: Wer über den Rand fährt, kommt auf der gegenüberliegenden Seite heraus
-    wrap: loadWrapOption(),
+    wrap: loadOptions().wrap,
+    // Crazymodus: Gegenstände mit Spezialfähigkeit statt Futter
+    crazy: loadOptions().crazy,
+    bombs: [],   // abgelegte Bomben { id, x, y, ms, owner }
+    blasts: [],  // Explosionen (nur Anzeige) { id, x, y, ms, debris: [{x, y, color}] }
+    fxId: 0,
     // Sicherheitsabfrage
     confirmAction: null,
     confirmReturnFocus: null,
@@ -174,10 +188,12 @@
   // ---------- Ablauf ----------
   function showMenu() {
     game.phase = 'menu';
-    game.wrap = loadWrapOption(); // Gäste haben online den Modus des Hosts übernommen
+    Object.assign(game, loadOptions()); // Gäste haben online den Modus des Hosts übernommen
     updateWrapLabel();
     game.snakes = [];
     game.foods = [];
+    game.bombs = [];
+    game.blasts = [];
     setMap('normal');
     ui.hud.hidden = true;
     ui.nameInputs.forEach((el, i) => { el.value = playerName(i); });
@@ -207,6 +223,9 @@
 
   function startRound() {
     game.round++;
+    game.bombs = [];
+    game.blasts = [];
+    blastSeen.clear();
     if (game.mode === 1) {
       snakePool[0].reset(C.singlePlayer.start);
       game.snakes = [snakePool[0]];
@@ -224,7 +243,7 @@
       });
       // Erstes Futter genau in der Mitte (fair), weitere kommen erst, wenn es gefressen ist
       game.foods = [];
-      if (C.versus.firstFoodCentered) game.foods.push({ x: Math.floor(COLS / 2), y: Math.floor(ROWS / 2) });
+      if (C.versus.firstFoodCentered) game.foods.push(makeFood({ x: Math.floor(COLS / 2), y: Math.floor(ROWS / 2) }));
       else refillFoods();
     }
     game.roundMessage = null;
@@ -242,7 +261,7 @@
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const cell = { x, y };
-        if (game.foods.some((f) => sameCell(f, cell))) continue;
+        if (game.foods.some((f) => sameCell(f, cell)) || game.bombs.some((b) => sameCell(b, cell))) continue;
         if (!game.snakes.some((s) => !s.eaten && s.occupies(cell))) free.push(cell);
       }
     }
@@ -254,19 +273,113 @@
     while (game.foods.length < (game.map.food || 1)) {
       const cell = randomFreeCell();
       if (!cell) break;
-      game.foods.push({ ...cell, boost: Math.random() < C.boost.chance });
+      game.foods.push(makeFood(cell));
     }
   }
 
+  /** Normales Futter (evtl. Speed-Futter) oder im Crazymodus ein zufälliger Gegenstand. */
+  function makeFood(cell) {
+    if (!game.crazy) return { ...cell, boost: Math.random() < C.boost.chance };
+    const items = C.crazy.items;
+    const pool = Object.keys(items).filter((k) => game.mode >= 2 || C.crazy.solo.includes(k));
+    let r = Math.random() * pool.reduce((sum, k) => sum + items[k].weight, 0);
+    const item = pool.find((k) => (r -= items[k].weight) < 0) || pool[0];
+    return { ...cell, item };
+  }
+
+  // ---------- Crazymodus: Gegenstände ----------
+  const BLAST_MS = 650; // so lange ist eine Explosion zu sehen
+  const shielded = (s) => s.shieldMs > 0;
+  /** Lebende Gegner, die nicht vom Schild geschützt sind. */
+  const victimsOf = (i) => game.snakes.filter((o, j) => j !== i && o.alive && !shielded(o));
+
+  /** Schlange i hat einen Gegenstand eingesammelt. */
+  function useItem(i, food) {
+    const s = game.snakes[i];
+    const cz = C.crazy;
+    const who = game.mode === 1 ? 'Du hast' : `${playerName(i)} hat`;
+    switch (food.item) {
+      case 'speed':
+        s.boostMs = cz.speedMs;
+        play('itemSpeed');
+        break;
+      case 'shield':
+        s.shieldMs = cz.shieldMs;
+        play('itemShield');
+        showToast(`🛡️ ${who} ein Schild!`, playerColor(i));
+        break;
+      case 'bomb':
+        // Die Bombe bleibt dort liegen, wo sie eingesammelt wurde
+        game.bombs.push({ id: ++game.fxId, x: food.x, y: food.y, ms: cz.bombFuseMs, owner: i });
+        play('itemBomb');
+        showToast(`💣 ${who} eine Bombe gelegt! Weg da!`, playerColor(i));
+        break;
+      case 'flash':
+        victimsOf(i).forEach((o) => { o.blindMs = cz.flashMs; });
+        play('itemFlash');
+        showToast(`💥 ${playerName(i)} zündet eine Blendgranate!`, playerColor(i));
+        break;
+      case 'ice': {
+        const victims = victimsOf(i);
+        victims.forEach((o) => { o.frozenMs = cz.iceMs; o.clearInput(); });
+        play('itemIce');
+        showToast(`❄️ ${playerName(i)} friert ${game.snakes.length === 2 ? playerName(1 - i) : 'die anderen'} ein!`, playerColor(i));
+        break;
+      }
+    }
+  }
+
+  /** Quadrierter Abstand zweier Felder (ohne Wände auch über den Rand hinweg). */
+  function cellDist2(a, b) {
+    let dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+    if (game.wrap) { dx = Math.min(dx, COLS - dx); dy = Math.min(dy, ROWS - dy); }
+    return dx * dx + dy * dy;
+  }
+  /** Liegt ein Feld im Explosionsradius? (+1: runder Kreis statt Raute) */
+  const inBlast = (c, b) => cellDist2(c, b) <= C.crazy.bombRadius ** 2 + 1;
+
+  /**
+   * Zündschnüre herunterzählen und Bomben explodieren lassen. Körperteile im Radius werden
+   * abgetrennt (alles ab dem ersten getroffenen Segment bis zum Schwanz); liegt der Kopf im
+   * Radius, ist die Schlange raus. Liefert pro Schlange, ob sie dadurch ausgeschieden ist.
+   */
+  function tickBombs(dt) {
+    const blown = game.snakes.map(() => false);
+    game.blasts = game.blasts.filter((b) => (b.ms -= dt) > 0);
+    const exploding = game.bombs.filter((b) => (b.ms -= dt) <= 0);
+    if (!exploding.length) return blown;
+    game.bombs = game.bombs.filter((b) => b.ms > 0);
+    for (const bomb of exploding) {
+      const blast = { id: ++game.fxId, x: bomb.x, y: bomb.y, ms: BLAST_MS, debris: [] };
+      game.snakes.forEach((s, i) => {
+        if (!s.alive || shielded(s)) return;
+        const k = s.body.findIndex((c) => inBlast(c, bomb));
+        if (k < 0) return;
+        if (k === 0) {
+          s.alive = false; // Körper bleibt als Hindernis liegen
+          s.next = null;
+          blown[i] = true;
+          return;
+        }
+        const color = segmentColor(s.skin, k, s.body.length, s.steps);
+        blast.debris.push(...s.body.slice(k).map((c) => ({ x: c.x, y: c.y, color })));
+        s.body = s.body.slice(0, k);
+      });
+      game.blasts.push(blast);
+    }
+    play('explosion');
+    return blown;
+  }
+
   const sameCell = (a, b) => a.x === b.x && a.y === b.y;
-  const outOfBounds = (c) => !game.wrap && (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS);
+  const outOfBounds = (c) => c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS; // ohne Wände wird vorher umgebrochen
   const wrapCell = (c) => ({ x: mod(c.x, COLS), y: mod(c.y, ROWS) });
 
   /** Fahren zwei Schlangen, die gerade ziehen, Kopf an Kopf ineinander (gleiches Zielfeld oder tauschen die Felder)? */
   function frontal(i, j, moving) {
     if (!moving[i] || !moving[j]) return false;
     const a = game.snakes[i], b = game.snakes[j];
-    if (a.forfeit || b.forfeit) return false;
+    if (a.forfeit || b.forfeit || shielded(a) || shielded(b)) return false;
     return sameCell(a.next, b.next) || (sameCell(a.next, b.head) && sameCell(b.next, a.head));
   }
 
@@ -279,14 +392,23 @@
    */
   function step(full) {
     const snakes = game.snakes;
+    const half = C.timing.tickMs / 2;
+    const blown = game.crazy ? tickBombs(half) : snakes.map(() => false); // von einer Bombe erwischt
     const alive = snakes.map((s) => s.alive);
-    const moving = snakes.map((s, i) => alive[i] && (full || s.boostMs > 0));
-    snakes.forEach((s) => { s.boostMs = Math.max(0, s.boostMs - C.timing.tickMs / 2); });
-    if (!moving.some(Boolean)) return;
+    // Eingefrorene Schlangen stehen still
+    const moving = snakes.map((s, i) => alive[i] && s.frozenMs <= 0 && (full || s.boostMs > 0));
+    snakes.forEach((s) => {
+      s.boostMs = Math.max(0, s.boostMs - half);
+      s.shieldMs = Math.max(0, s.shieldMs - half);
+      s.frozenMs = Math.max(0, s.frozenMs - half);
+      s.blindMs = Math.max(0, s.blindMs - half);
+    });
+    if (!moving.some(Boolean) && !blown.some(Boolean)) return;
     snakes.forEach((s, i) => {
       if (!moving[i]) return;
       s.planMove();
-      if (game.wrap) s.next = wrapCell(s.next);
+      // Ohne Wände, und mit Schild auch sonst: am Rand auf der anderen Seite heraus
+      if (game.wrap || shielded(s)) s.next = wrapCell(s.next);
     });
 
     // Index des Futters, das die Schlange frisst (-1 = keins)
@@ -327,7 +449,9 @@
         // eigener Körper ab Index 1, fremder inkl. Kopf (=> Kopf-an-Kopf / Durchfahren)
         for (let k = j === i ? 1 : 0; k < body.length; k++) {
           if (!sameCell(body[k], h)) continue;
-          if (j !== i && s.powered && alive[j]) { prey[i].push(j); return false; }
+          // Wer ein Schild hat, kann nicht gefressen werden
+          if (j !== i && s.powered && alive[j] && !shielded(snakes[j])) { prey[i].push(j); return false; }
+          if (shielded(s)) return false; // Schild: fährt durch alles hindurch
           return true;
         }
         return false;
@@ -360,8 +484,10 @@
         if (eats[i] >= 0) {
           game.points[i]++;
           eatenFood.add(eats[i]);
-          if (game.foods[eats[i]].boost) s.boostMs = C.boost.durationMs;
+          const food = game.foods[eats[i]];
+          if (food.boost) s.boostMs = C.boost.durationMs;
           play('eat', i, s.body.length);
+          if (food.item) useItem(i, food);
         }
       }
     });
@@ -372,6 +498,7 @@
     }
     if (devoured.length) play('devour');
     else if (dies.some(Boolean)) play('crash');
+    blown.forEach((b, i) => { if (b) dies[i] = true; });
 
     if (game.mode === 1) {
       checkNewRecord();
@@ -383,9 +510,11 @@
         const w = living[0];
         const victims = ate(w);
         endRound(w, victims.length ? `${playerName(w)} hat ${victims.join(' und ')} gefressen!`
+          : blown.some(Boolean) ? 'Die Bombe hat zugeschlagen!'
           : snakes.length > 2 ? 'Als Letzte übrig!' : '');
       } else if (living.length === 0) {
-        endRound(null, headOn ? 'Frontalzusammenstoß – gleich lang'
+        endRound(null, blown.some(Boolean) ? 'Die Bombe hat alle erwischt'
+          : headOn ? 'Frontalzusammenstoß – gleich lang'
           : snakes.length === 2 ? 'Beide sind gleichzeitig gecrasht' : 'Alle sind gleichzeitig gecrasht');
       } else if (!game.foods.length) {
         endRound(null, 'Spielfeld voll');
@@ -394,7 +523,7 @@
         const out = SLOTS.filter((i) => dies[i] && !snakes[i].forfeit);
         const eater = devoured.length ? devoured[0][0] : null;
         if (eater !== null) showToast(`⚡ ${playerName(eater)} hat ${ate(eater).join(' und ')} gefressen!`, playerColor(eater));
-        else if (out.length) showToast(`💥 ${out.map(playerName).join(' und ')} ${out.length > 1 ? 'sind' : 'ist'} raus!`, playerColor(out[0]));
+        else if (out.length) showToast(`${blown.some(Boolean) ? '💣' : '💥'} ${out.map(playerName).join(' und ')} ${out.length > 1 ? 'sind' : 'ist'} raus!`, playerColor(out[0]));
       }
     }
     if (game.online) game.online.dirty = true;
@@ -629,17 +758,27 @@
     return `<span class="power">🔥 ${s.streak}/${C.versus.devourStreak}</span>`;
   }
 
+  /** Crazymodus: aktive Effekte (Schild, eingefroren, geblendet) mit Restsekunden. */
+  function effectBadges(i) {
+    const s = game.snakes[i];
+    if (!game.crazy || !s?.alive) return '';
+    const sec = (ms) => Math.ceil(ms / 1000);
+    return (s.shieldMs > 0 ? `<span class="effect shield">🛡️${sec(s.shieldMs)}</span>` : '') +
+      (s.frozenMs > 0 ? `<span class="effect ice">❄️${sec(s.frozenMs)}</span>` : '') +
+      (s.blindMs > 0 ? `<span class="effect flash">💫${sec(s.blindMs)}</span>` : '');
+  }
+
   function updateHud() {
     const hp = ui.hudPlayers;
     $('btn-online-leave').hidden = !game.online;
     if (game.mode === 1) {
       hp[0].name.textContent = 'Score';
       hp[0].points.textContent = game.points[0];
-      hp[0].pips.innerHTML = '';
+      hp[0].pips.innerHTML = effectBadges(0);
       hp[0].root.classList.remove('out');
       hp[1].root.classList.add('is-hidden');
       hp[2].root.hidden = hp[3].root.hidden = true;
-      ui.round.textContent = game.wrap ? 'Highscore · Ohne Wände' : 'Highscore';
+      ui.round.textContent = `Highscore${modeSuffix()}`;
       ui.score.textContent = Math.max(game.bestAtStart, game.points[0]); // läuft nach Rekord mit
       ui.total.innerHTML = '';
       return;
@@ -651,17 +790,17 @@
       if (!playing) return;
       h.name.textContent = playerName(i);
       h.points.textContent = game.points[i];
-      h.pips.innerHTML = pips(game.roundWins[i]) + powerBadge(i);
+      h.pips.innerHTML = pips(game.roundWins[i]) + powerBadge(i) + effectBadges(i);
       h.root.classList.toggle('out', game.mode > 2 && !!game.snakes[i] && !game.snakes[i].alive);
     });
     if (game.mode === 2) {
-      ui.round.textContent = `Runde ${game.round} · Best of ${C.versus.roundsToWin * 2 - 1}${game.wrap ? ' · Ohne Wände' : ''}`;
+      ui.round.textContent = `Runde ${game.round} · Best of ${C.versus.roundsToWin * 2 - 1}${modeSuffix()}`;
       ui.score.textContent = `${game.roundWins[0]} : ${game.roundWins[1]}`;
       ui.total.innerHTML = `Gesamt: ${totalScoreHtml()}`;
     } else {
       const ids = SLOTS.slice(0, game.mode);
       const colored = (arr) => ids.map((i) => `<span style="color:${playerColor(i)}">${arr[i]}</span>`).join(' : ');
-      ui.round.textContent = `Runde ${game.round} · ${C.versus.roundsToWin} Siege gewinnen${game.wrap ? ' · Ohne Wände' : ''}`;
+      ui.round.textContent = `Runde ${game.round} · ${C.versus.roundsToWin} Siege gewinnen${modeSuffix()}`;
       ui.score.innerHTML = colored(game.roundWins);
       ui.total.innerHTML = `Matches: ${colored(game.online.wins)}`;
     }
@@ -836,6 +975,7 @@
         else if (isKey('stats', code)) openStats();
         else if (isKey('online', code)) openLobby();
         else if (isKey('wrap', code)) toggleWrap();
+        else if (isKey('crazy', code)) toggleCrazy();
         else navigate(code);
         return;
 
@@ -931,6 +1071,7 @@
   onClick('btn-2p', () => startMatch(2));
   onClick('btn-stats', () => openStats());
   onClick('btn-wrap', () => toggleWrap());
+  onClick('btn-crazy', () => toggleCrazy());
   onClick('btn-online', () => openLobby());
   onClick('btn-host', () => hostRoom());
   onClick('btn-join', () => joinRoom());
@@ -1108,7 +1249,7 @@
   // ---------- Online (PeerJS, siehe js/net.js) ----------
   // Der Host ist Spieler 1 und rechnet das Spiel wie lokal. Bis zu 3 Gäste (Spieler 2–4)
   // schicken nur Richtungen und zeigen den Zustand an, den der Host nach jedem Tick sendet.
-  const PROTOCOL = 4;      // bei inkompatiblen Änderungen am Nachrichtenformat erhöhen
+  const PROTOCOL = 5;      // bei inkompatiblen Änderungen am Nachrichtenformat erhöhen
   const SYNC_MS = 100;     // spätestens so oft Zustand senden (Countdown, Pause …)
   const NET_ERRORS = {
     'peer-unavailable': 'Raum nicht gefunden. Stimmt der Code?',
@@ -1344,7 +1485,7 @@
     const skinIds = room.players.map((p) => p.skin);
     const peers = room.players.map((p) => p.id);
     room.players.forEach((p, i) => {
-      if (i > 0) net.send({ t: 'welcome', v: PROTOCOL, names, skins: skinIds, you: i, wrap: game.wrap }, p.id);
+      if (i > 0) net.send({ t: 'welcome', v: PROTOCOL, names, skins: skinIds, you: i, wrap: game.wrap, crazy: game.crazy }, p.id);
     });
     startOnline('host', names, skinIds, 0, peers);
     startMatch(names.length);
@@ -1354,6 +1495,9 @@
   function joinMatch(m) {
     startOnline('guest', m.names, m.skins, m.you);
     game.wrap = !!m.wrap; // es gilt der Modus des Hosts (eigene Einstellung kommt im Menü zurück)
+    game.crazy = !!m.crazy;
+    game.bombs = [];
+    game.blasts = [];
     const n = m.names.length;
     game.mode = n;
     game.round = 0;
@@ -1454,12 +1598,16 @@
       matchDecided: game.matchDecided,
       roundMessage: game.roundMessage,
       wrap: game.wrap,
+      crazy: game.crazy,
+      bombs: game.bombs,
+      blasts: game.blasts,
       wins: game.online.wins,
       left: game.online.left,
       winner: game.matchResult?.winner ?? null,
       snakes: game.snakes.map((s) => ({
         body: s.body, dir: s.dir, alive: s.alive, eaten: s.eaten,
         streak: s.streak, powered: s.powered, steps: s.steps, boostMs: s.boostMs,
+        shieldMs: s.shieldMs, frozenMs: s.frozenMs, blindMs: s.blindMs,
       })),
     };
   }
@@ -1469,6 +1617,7 @@
     Object.assign(game, {
       phase: m.phase, round: m.round, roundWins: m.roundWins, points: m.points, foods: m.foods,
       timer: m.timer, matchDecided: m.matchDecided, roundMessage: m.roundMessage, wrap: !!m.wrap,
+      crazy: !!m.crazy, bombs: m.bombs || [], blasts: m.blasts || [],
     });
     game.online.wins = m.wins;
     game.online.left = m.left;
@@ -1501,13 +1650,22 @@
   function toggleWrap() {
     if (game.phase !== 'menu') return;
     game.wrap = !game.wrap;
-    saveWrapOption(game.wrap);
+    saveOptions();
+    play('select');
+    updateWrapLabel();
+  }
+  function toggleCrazy() {
+    if (game.phase !== 'menu') return;
+    game.crazy = !game.crazy;
+    saveOptions();
     play('select');
     updateWrapLabel();
   }
   function updateWrapLabel() {
-    $('btn-wrap-label').textContent = `Modus: ${modeLabel()}`;
+    $('btn-wrap-label').textContent = `Modus: ${game.wrap ? 'Ohne Wände' : 'Klassisch'}`;
     $('btn-wrap').setAttribute('aria-pressed', String(game.wrap));
+    $('btn-crazy-label').textContent = `Crazymodus: ${game.crazy ? 'an' : 'aus'}`;
+    $('btn-crazy').setAttribute('aria-pressed', String(game.crazy));
   }
   updateWrapLabel();
 
@@ -1708,25 +1866,279 @@
   }
 
   function drawFood(f) {
+    if (f.item) { drawItem(f); return; }
     const cx = f.x * CELL + CELL / 2, cy = f.y * CELL + CELL / 2;
     const pulse = 1 + Math.sin(performance.now() / (f.boost ? 90 : 180)) * (f.boost ? 0.12 : 0.08);
     ctx.fillStyle = f.boost ? C.colors.boostFoodGlow : C.colors.foodGlow;
     ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.48 * pulse, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = f.boost ? C.colors.boostFood : C.colors.food;
     ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.32 * pulse, 0, Math.PI * 2); ctx.fill();
-    if (!f.boost) return;
-    // Blitz: Speed-Futter
-    const u = CELL * 0.2 * pulse;
-    ctx.fillStyle = '#0d2a33';
-    ctx.beginPath();
-    ctx.moveTo(cx + u * 0.3, cy - u * 1.1);
-    ctx.lineTo(cx - u * 0.7, cy + u * 0.15);
-    ctx.lineTo(cx - u * 0.05, cy + u * 0.15);
-    ctx.lineTo(cx - u * 0.3, cy + u * 1.1);
-    ctx.lineTo(cx + u * 0.7, cy - u * 0.15);
-    ctx.lineTo(cx + u * 0.05, cy - u * 0.15);
-    ctx.closePath();
-    ctx.fill();
+    if (f.boost) drawBolt(ctx, cx, cy, CELL * 0.2 * pulse, '#0d2a33'); // Speed-Futter
+  }
+
+  function drawBolt(g, cx, cy, u, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(cx + u * 0.3, cy - u * 1.1);
+    g.lineTo(cx - u * 0.7, cy + u * 0.15);
+    g.lineTo(cx - u * 0.05, cy + u * 0.15);
+    g.lineTo(cx - u * 0.3, cy + u * 1.1);
+    g.lineTo(cx + u * 0.7, cy - u * 0.15);
+    g.lineTo(cx + u * 0.05, cy - u * 0.15);
+    g.closePath();
+    g.fill();
+  }
+
+  // ---------- Crazymodus: Zeichnen ----------
+  const ITEM_GLOW = {
+    speed: C.colors.boostFoodGlow,
+    flash: 'rgba(255, 244, 170, 0.45)',
+    bomb: 'rgba(255, 110, 70, 0.4)',
+    ice: 'rgba(170, 225, 255, 0.45)',
+    shield: 'rgba(125, 255, 178, 0.4)',
+  };
+  const rrect = (g, x, y, w, h, r) => {
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+  };
+  /** Kleiner Funkelstern (4 Zacken) um (x, y). */
+  function sparkle(g, x, y, r, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    for (let n = 0; n < 8; n++) {
+      const ang = (n * Math.PI) / 4, rr = n % 2 ? r * 0.3 : r;
+      g.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+    }
+    g.closePath();
+    g.fill();
+  }
+
+  /** Bombe mit brennender Zündschnur, Mittelpunkt (0, 0), u = halbe Feldgröße. */
+  function bombIcon(g, u, t) {
+    g.fillStyle = '#1c1f26';
+    g.beginPath(); g.arc(0, u * 0.12, u * 0.56, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#3a3f4c';
+    rrect(g, -u * 0.18, -u * 0.58, u * 0.36, u * 0.2, 2); g.fill();
+    g.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    g.beginPath(); g.ellipse(-u * 0.2, -u * 0.08, u * 0.14, u * 0.08, -Math.PI / 4, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#c9a46a';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(0, -u * 0.58); g.quadraticCurveTo(u * 0.1, -u * 0.9, u * 0.42, -u * 0.82); g.stroke();
+    const flick = 0.75 + 0.25 * Math.sin(t / 40);
+    sparkle(g, u * 0.45, -u * 0.84, u * 0.32 * flick, '#ffb02e');
+    sparkle(g, u * 0.45, -u * 0.84, u * 0.16 * flick, '#fff6c8');
+  }
+
+  const ITEM_ICONS = {
+    speed(g, u) {
+      g.fillStyle = C.colors.boostFood;
+      g.beginPath(); g.arc(0, 0, u * 0.66, 0, Math.PI * 2); g.fill();
+      drawBolt(g, 0, 0, u * 0.42, '#0d2a33');
+    },
+    flash(g, u, t) {
+      // Blendgranate: Dose mit hellem Band, Hebel und Sicherungsring
+      g.fillStyle = '#8d9a92';
+      rrect(g, -u * 0.38, -u * 0.36, u * 0.76, u * 0.98, u * 0.18); g.fill();
+      g.fillStyle = '#eef3f0';
+      g.fillRect(-u * 0.38, -u * 0.02, u * 0.76, u * 0.18);
+      g.fillStyle = '#566159';
+      g.fillRect(-u * 0.22, -u * 0.58, u * 0.44, u * 0.24);
+      g.strokeStyle = '#566159';
+      g.lineWidth = u * 0.13;
+      g.lineCap = 'round';
+      g.beginPath(); g.moveTo(u * 0.16, -u * 0.5); g.quadraticCurveTo(u * 0.52, -u * 0.3, u * 0.46, u * 0.3); g.stroke();
+      g.strokeStyle = '#ffd84a';
+      g.lineWidth = 1.3;
+      g.beginPath(); g.arc(-u * 0.36, -u * 0.6, u * 0.17, 0, Math.PI * 2); g.stroke();
+      if (Math.sin(t / 130) > 0.3) sparkle(g, -u * 0.55, u * 0.4, u * 0.3, '#ffffff');
+    },
+    bomb(g, u, t) { bombIcon(g, u, t); },
+    ice(g, u) {
+      // Eiswürfel mit Schneeflocke
+      g.fillStyle = 'rgba(210, 242, 255, 0.95)';
+      rrect(g, -u * 0.6, -u * 0.6, u * 1.2, u * 1.2, u * 0.22); g.fill();
+      g.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      rrect(g, -u * 0.48, -u * 0.5, u * 0.5, u * 0.16, 2); g.fill();
+      g.strokeStyle = '#2f8fd0';
+      g.lineWidth = 1.4;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (let n = 0; n < 3; n++) {
+        const a = (n * Math.PI) / 3 + Math.PI / 2;
+        const dx = Math.cos(a) * u * 0.42, dy = Math.sin(a) * u * 0.42;
+        g.moveTo(-dx, -dy); g.lineTo(dx, dy);
+        for (const k of [1, -1]) { // kleine Äste an beiden Enden
+          const ex = dx * k, ey = dy * k, bx = ex * 0.6, by = ey * 0.6;
+          const px = -dy * 0.35, py = dx * 0.35;
+          g.moveTo(bx + px, by + py); g.lineTo(ex, ey); g.lineTo(bx - px, by - py);
+        }
+      }
+      g.stroke();
+    },
+    shield(g, u) {
+      g.beginPath();
+      g.moveTo(0, -u * 0.66);
+      g.lineTo(u * 0.54, -u * 0.44);
+      g.lineTo(u * 0.5, u * 0.08);
+      g.quadraticCurveTo(u * 0.34, u * 0.52, 0, u * 0.72);
+      g.quadraticCurveTo(-u * 0.34, u * 0.52, -u * 0.5, u * 0.08);
+      g.lineTo(-u * 0.54, -u * 0.44);
+      g.closePath();
+      g.fillStyle = '#2fbf78';
+      g.fill();
+      g.strokeStyle = '#d9ffe9';
+      g.lineWidth = 1.5;
+      g.stroke();
+      g.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      g.fillRect(-u * 0.07, -u * 0.42, u * 0.14, u * 0.9);
+      g.fillRect(-u * 0.32, -u * 0.14, u * 0.64, u * 0.14);
+    },
+  };
+
+  /** Gegenstand auf dem Spielfeld (Crazymodus). */
+  function drawItem(f) {
+    const t = performance.now();
+    const cx = f.x * CELL + CELL / 2, cy = f.y * CELL + CELL / 2;
+    const pulse = 1 + Math.sin(t / 150) * 0.08;
+    ctx.save();
+    ctx.fillStyle = ITEM_GLOW[f.item] || C.colors.foodGlow;
+    ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.56 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+    ITEM_ICONS[f.item]?.(ctx, CELL * 0.5, t);
+    ctx.restore();
+  }
+
+  /** Felder im Explosionsradius einer Bombe (ohne Wände über den Rand hinweg). */
+  function blastCells(b) {
+    const R = C.crazy.bombRadius, out = [];
+    for (let dy = -R; dy <= R; dy++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R + 1) continue;
+        const c = { x: b.x + dx, y: b.y + dy };
+        if (game.wrap) out.push(wrapCell(c));
+        else if (!outOfBounds(c)) out.push(c);
+      }
+    }
+    return out;
+  }
+
+  /** Abgelegte Bombe: Radius blinkt immer schneller, dazu die Restsekunden. */
+  function drawArmedBomb(b) {
+    const t = performance.now();
+    const frac = Math.max(0, b.ms / C.crazy.bombFuseMs);
+    const blink = Math.sin(t / (35 + 120 * frac)) > 0;
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 70, 50, ${0.07 + (1 - frac) * 0.16 + (blink ? 0.07 : 0)})`;
+    for (const c of blastCells(b)) ctx.fillRect(c.x * CELL, c.y * CELL, CELL, CELL);
+    ctx.translate(b.x * CELL + CELL / 2, b.y * CELL + CELL / 2);
+    const u = CELL * 0.55 * (1 + (blink ? 0.06 : 0) * (1 - frac));
+    bombIcon(ctx, u, t);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${CELL * 0.42}px system-ui, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(Math.max(1, Math.ceil(b.ms / 1000))), 0, u * 0.14);
+    ctx.restore();
+  }
+
+  const blastSeen = new Map(); // Explosion-ID -> lokale Startzeit (Animation läuft auf jedem Gerät selbst)
+  function drawBlast(b) {
+    const now = performance.now();
+    if (!blastSeen.has(b.id)) blastSeen.set(b.id, now);
+    const p = (now - blastSeen.get(b.id)) / BLAST_MS;
+    if (p >= 1) return;
+    const cx = b.x * CELL + CELL / 2, cy = b.y * CELL + CELL / 2;
+    const R = (C.crazy.bombRadius + 0.6) * CELL;
+    ctx.save();
+    const r = R * (0.45 + p * 0.75);
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    grad.addColorStop(0, `rgba(255, 255, 220, ${1 - p})`);
+    grad.addColorStop(0.35, `rgba(255, 180, 60, ${0.95 * (1 - p)})`);
+    grad.addColorStop(1, 'rgba(255, 60, 30, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(255, 225, 160, ${1 - p})`;
+    ctx.lineWidth = 1 + 3 * (1 - p);
+    ctx.beginPath(); ctx.arc(cx, cy, R * (0.3 + p), 0, Math.PI * 2); ctx.stroke();
+    // Abgetrennte Körperteile fliegen weg und verblassen
+    b.debris.forEach((d, k) => {
+      const dx = d.x - b.x, dy = d.y - b.y, len = Math.hypot(dx, dy) || 1;
+      const fly = p * CELL * 1.4;
+      const size = CELL * 0.75 * (1 - p * 0.5);
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      ctx.translate(d.x * CELL + CELL / 2 + (dx / len) * fly, d.y * CELL + CELL / 2 + (dy / len) * fly);
+      ctx.rotate(p * (k % 2 ? 5 : -5));
+      ctx.fillStyle = d.color || '#888888';
+      ctx.fillRect(-size / 2, -size / 2, size, size);
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  /** Schild: grüner Schimmer um den Körper und eine Blase um den Kopf (flackert kurz vor Ende). */
+  function drawShield(s) {
+    const t = performance.now();
+    if (s.shieldMs < 1000 && Math.floor(t / 100) % 2) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(125, 255, 178, 0.22)';
+    s.body.forEach((c, i) => roundedCell(ctx, c.x, c.y, i === 0 ? -2 : -1, 7));
+    const h = s.head, cx = h.x * CELL + CELL / 2, cy = h.y * CELL + CELL / 2;
+    ctx.strokeStyle = C.colors.shield;
+    ctx.shadowColor = C.colors.shield;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.9, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    const a = t / 300;
+    ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.9, a, a + 0.7); ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Eingefroren: Eisschicht über jedem Segment mit Glanzkante. */
+  function drawFrozen(s) {
+    ctx.save();
+    s.body.forEach((c, i) => {
+      ctx.fillStyle = 'rgba(200, 238, 255, 0.6)';
+      roundedCell(ctx, c.x, c.y, i === 0 ? 0 : 1, 5);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(c.x * CELL + CELL * 0.25, c.y * CELL + CELL * 0.6);
+      ctx.lineTo(c.x * CELL + CELL * 0.6, c.y * CELL + CELL * 0.25);
+      ctx.stroke();
+    });
+    const h = s.head;
+    sparkle(ctx, h.x * CELL + CELL * 0.85, h.y * CELL + CELL * 0.1, CELL * 0.3, '#ffffff');
+    ctx.restore();
+  }
+
+  /** Geblendet: Sterne kreisen um den Kopf. */
+  function drawDazed(s) {
+    const t = performance.now() / 260;
+    const h = s.head, cx = h.x * CELL + CELL / 2, cy = h.y * CELL + CELL / 2;
+    for (let n = 0; n < 3; n++) {
+      const a = t + (n * Math.PI * 2) / 3;
+      sparkle(ctx, cx + Math.cos(a) * CELL * 0.7, cy + Math.sin(a) * CELL * 0.35 - CELL * 0.45, CELL * 0.2, '#ffe680');
+    }
+  }
+
+  /**
+   * Blendgranate: Wer geblendet ist, sieht erst nur Weiß, dann wird es langsam wieder klar.
+   * Online sieht das nur der Geblendete selbst. Lokal teilen sich alle einen Bildschirm:
+   * Dann wird alles weiß, nur wer nicht geblendet ist, sieht seine eigene Schlange.
+   */
+  function drawFlashOverlay() {
+    if (!game.crazy || game.phase !== 'playing') return;
+    const ms = game.online ? (game.snakes[game.online.slot]?.blindMs || 0)
+      : Math.max(0, ...game.snakes.map((s) => (s.alive ? s.blindMs : 0)));
+    if (ms <= 0) return;
+    const a = Math.min(1, ms / (C.crazy.flashMs * 0.5));
+    ctx.fillStyle = `rgba(255, 255, 248, ${0.97 * a})`;
+    ctx.fillRect(0, 0, COLS * CELL, ROWS * CELL);
+    if (!game.online) game.snakes.filter((s) => s.alive && s.blindMs <= 0).forEach(drawSnake);
   }
 
   /**
@@ -1995,7 +2407,10 @@
     if (s.eaten) return; // vom Gegner gefressen
     if (s.powered && s.alive) drawPowerGlow(s);
     if (s.boostMs > 0 && s.alive) drawBoostGlow(s);
+    if (s.shieldMs > 0 && s.alive) drawShield(s);
     paintSnake(ctx, s.body, s.dir, s.skin, s.alive, s.steps);
+    if (s.alive && s.frozenMs > 0) drawFrozen(s);
+    if (s.alive && s.blindMs > 0) drawDazed(s);
     const h = s.head;
     ctx.save();
     if (!s.alive) {
@@ -2045,8 +2460,11 @@
   function render() {
     ctx.clearRect(0, 0, COLS * CELL, ROWS * CELL);
     drawBoard();
+    game.bombs.forEach(drawArmedBomb);
     game.foods.forEach(drawFood);
     game.snakes.forEach(drawSnake);
+    game.blasts.forEach(drawBlast);
+    drawFlashOverlay();
     if (game.phase === 'menu') drawPreviews(); // Regenbogen läuft auch in der Vorschau
 
     if (game.phase === 'paused') {
@@ -2089,6 +2507,8 @@
       'Kopf an Kopf frisst die längere Schlange die kürzere. ' +
       `Blaues Futter mit Blitz macht dich ${C.boost.durationMs / 1000} Sekunden doppelt so schnell.<br>` +
       `${isTouch ? '' : `${kbd(s.wrap)} `}Modus „Ohne Wände“: Am Rand kommst du auf der anderen Seite wieder heraus.<br>` +
+      `${isTouch ? '' : `${kbd(s.crazy)} `}Crazymodus: Statt Futter liegen Gegenstände herum – ⚡ Speed, ` +
+      '💥 Blendgranate, 💣 Bombe (trennt Körperteile ab), ❄️ Eis (friert die anderen ein), 🛡️ Schild.<br>' +
       'Online mit 2–4 Spielern, ab 3 auf der doppelt so großen Map: Wer als Letzter übrig ist, gewinnt die Runde.' +
       (C.singlePlayer.allowArrowKeys && !isTouch ? '<br>Im Einzelspieler gehen WASD und Pfeiltasten.' : '');
   }

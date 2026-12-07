@@ -138,6 +138,28 @@ const Sound = (() => {
       noise({ dur: 0.25, vol: 0.35, from: 1200, to: 300, delay: 0.05 });
       melody([[0, 0.18], [N.G5, 0.08], [N.C6, 0.2]], { vol: 0.28 });
     },
+    // Crazymodus
+    itemSpeed() { tone(400, { dur: 0.22, type: 'sawtooth', vol: 0.22, to: 1400 }); },
+    itemShield() {
+      melody([[N.C5, 0.07], [N.E5, 0.07], [N.G5, 0.07], [N.C6, 0.2]], { type: 'triangle', vol: 0.35 });
+    },
+    itemBomb() {
+      tone(N.A5, { dur: 0.05, vol: 0.2 });
+      tone(N.A5, { dur: 0.05, vol: 0.2, delay: 0.12 });
+      noise({ dur: 0.4, vol: 0.18, from: 6000, to: 3000, delay: 0.05 }); // Zündschnur zischt
+    },
+    itemFlash() {
+      noise({ dur: 0.15, vol: 0.7, from: 9000, to: 4000 });
+      tone(3200, { dur: 0.9, type: 'sine', vol: 0.12, attack: 0.01 }); // Piepen im Ohr
+    },
+    itemIce() {
+      melody([[N.G6, 0.05], [N.E6, 0.05], [N.C6, 0.05], [N.G5, 0.12]], { type: 'triangle', vol: 0.3 });
+      noise({ dur: 0.2, vol: 0.2, from: 8000, to: 5000 });
+    },
+    explosion() {
+      noise({ dur: 0.7, vol: 0.8, from: 1800, to: 60 });
+      tone(120, { dur: 0.5, type: 'sawtooth', vol: 0.4, to: 30 });
+    },
     pause() { tone(N.E5, { dur: 0.08, vol: 0.25 }); tone(N.C5, { dur: 0.1, vol: 0.25, delay: 0.08 }); },
     resume() { tone(N.C5, { dur: 0.08, vol: 0.25 }); tone(N.E5, { dur: 0.1, vol: 0.25, delay: 0.08 }); },
     move() { tone(880, { dur: 0.035, type: 'square', vol: 0.12 }); },

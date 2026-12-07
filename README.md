@@ -18,7 +18,7 @@ Danach http://127.0.0.1:8123 öffnen und im Menü **2** (oder den Button „2 Sp
 |---|---|---|
 | Bewegen | W / A / S / D | Pfeiltasten |
 
-Menü: `1` = 1 Spieler · `2` = 2 Spieler · `3` = Bestenliste & Statistik · `4` = Online (2–4 Spieler) · `5` = Modus umschalten (Klassisch / Ohne Wände).
+Menü: `1` = 1 Spieler · `2` = 2 Spieler · `3` = Bestenliste & Statistik · `4` = Online (2–4 Spieler) · `5` = Modus umschalten (Klassisch / Ohne Wände) · `6` = Crazymodus an/aus.
 
 `P` = Pause · `Esc` = Menü · `Leertaste` = neues Match nach Spielende · `F` = Vollbild (nicht während einer laufenden Runde, weil F direkt neben D liegt) · `M` = Ton an/aus.
 Im Einzelspieler-Modus steuern WASD und die Pfeiltasten dieselbe Schlange.
@@ -45,6 +45,20 @@ Online spielst du mit dem Namen und Skin von Spieler 1, alle steuern mit WASD od
 ## Modus „Ohne Wände“
 
 Im Menü schaltet `5` (oder der Button „Modus“) zwischen **Klassisch** und **Ohne Wände** um. Ohne Wände fährst du über den Rand und kommst auf der gegenüberliegenden Seite wieder heraus (gestrichelter Rand). Der eigene Körper und andere Schlangen bleiben tödlich. Die Einstellung gilt für alle Modi und wird gespeichert. Online gilt der Modus des Hosts. Der Einzelspieler hat ohne Wände eine eigene Top 10 (die Statistik-Seite zeigt die Liste des gewählten Modus). Gold wird nur mit Wänden freigeschaltet.
+
+## Crazymodus
+
+Im Menü schaltet `6` (oder der Button „Crazymodus“) den Crazymodus an oder aus. Er lässt sich mit „Ohne Wände“ kombinieren, gilt für alle Modi und wird gespeichert; online gilt die Einstellung des Hosts. Statt Futter liegen Gegenstände auf dem Feld. Sie zählen wie Futter (Punkt + ein Feld länger) und lösen zusätzlich ihre Fähigkeit aus:
+
+| Gegenstand | Wirkung |
+|---|---|
+| ⚡ Speed | 3 Sekunden doppelt so schnell |
+| 💥 Blendgranate | Alle anderen sind 3 Sekunden geblendet: erst alles weiß, dann wird es langsam wieder klar. Online sieht das nur der Geblendete; lokal wird der ganze Bildschirm weiß, nur wer die Granate gezündet hat, sieht seine Schlange weiter. |
+| 💣 Bombe | Bleibt dort liegen, wo sie eingesammelt wurde, und explodiert nach 3 Sekunden (Radius 2, rot markiert). Getroffene Körperteile werden abgetrennt (alles ab dem ersten getroffenen Segment bis zum Schwanz). Liegt ein Kopf im Radius, ist die Schlange raus – auch die eigene! |
+| ❄️ Eis | Alle anderen frieren 2 Sekunden ein und bewegen sich nicht. |
+| 🛡️ Schild | 5 Sekunden unverwundbar: fährt durch Schlangen und den eigenen Körper, kommt an der Wand auf der anderen Seite heraus, Bomben, Eis und Blendgranaten wirken nicht, und niemand kann dich fressen. |
+
+Im Einzelspieler gibt es nur Speed, Bombe und Schild (Blendgranate und Eis bräuchten Gegner). Der Einzelspieler hat im Crazymodus eine eigene Top 10. Dauer, Radius und Häufigkeit der Gegenstände stehen in `CONFIG.crazy`.
 
 ## Frontalzusammenstoß
 

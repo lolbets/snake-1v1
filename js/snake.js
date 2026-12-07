@@ -42,6 +42,10 @@ class Snake {
     this.streak = 0;    // Futter in Folge, ohne dass der Gegner eines gefressen hat
     this.powered = false; // Fresser-Fähigkeit aktiv
     this.boostMs = 0;   // verbleibende Zeit des Speedboosts (doppelt so schnell)
+    // Crazymodus
+    this.shieldMs = 0;  // Schild: unverwundbar, fährt durch Schlangen und Wände
+    this.frozenMs = 0;  // eingefroren: bewegt sich nicht
+    this.blindMs = 0;   // geblendet (Blendgranate)
     this.steps = 0; // Anzahl Schritte: verankert das Skin-Muster am Spielfeld
   }
 
