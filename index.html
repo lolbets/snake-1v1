@@ -2,7 +2,8 @@
 <html lang="de">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c1017" />
   <title>Snake 1v1</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -102,7 +103,7 @@
           <button type="button" id="btn-start-online" hidden>Spiel starten</button>
           <button type="button" class="secondary" id="btn-online-back">Zurück</button>
         </div>
-        <p class="hint">Einer erstellt einen Raum, bis zu 3 andere treten mit dem Code bei.<br>Der Host startet das Spiel. Alle steuern mit WASD oder den Pfeiltasten.<br>Ab 3 Spielern wird auf der doppelt so großen Map gespielt.</p>
+        <p class="hint">Einer erstellt einen Raum, bis zu 3 andere treten mit dem Code bei.<br>Der Host startet das Spiel. Alle steuern mit WASD, den Pfeiltasten oder am Handy per Wischen.<br>Ab 3 Spielern wird auf der doppelt so großen Map gespielt.</p>
       </section>
 
       <!-- Namenseingabe nach Game Over (Einzelspieler) -->
@@ -111,7 +112,11 @@
         <p class="result-sub" id="name-entry-sub"></p>
         <label class="name-entry-label" for="name-entry-input">Dein Name für die Bestenliste</label>
         <input class="name-entry-input" id="name-entry-input" maxlength="10" spellcheck="false" autocomplete="off" />
-        <p class="hint"><kbd>Enter</kbd> speichern &nbsp;·&nbsp; <kbd>Esc</kbd> überspringen (als „Anonym“)</p>
+        <div class="menu-buttons touch-only">
+          <button type="button" id="btn-name-save">Speichern</button>
+          <button type="button" class="secondary" id="btn-name-skip">Überspringen</button>
+        </div>
+        <p class="hint kbd-only"><kbd>Enter</kbd> speichern &nbsp;·&nbsp; <kbd>Esc</kbd> überspringen (als „Anonym“)</p>
       </section>
 
       <!-- Game Over / Siegerbildschirm -->
@@ -119,7 +124,11 @@
         <h1 id="result-title"></h1>
         <p class="result-sub" id="result-sub"></p>
         <div class="result-extra" id="result-extra"></div>
-        <p class="hint" id="result-hint"></p>
+        <div class="menu-buttons touch-only">
+          <button type="button" id="btn-rematch">Nochmal</button>
+          <button type="button" class="secondary" id="btn-result-menu">Menü</button>
+        </div>
+        <p class="hint kbd-only" id="result-hint"></p>
       </section>
 
       <!-- Bestenliste & Statistik -->
@@ -140,7 +149,7 @@
         <div class="menu-buttons">
           <button type="button" id="btn-stats-back">Zurück</button>
         </div>
-        <p class="hint">Pfeiltasten wählen · <kbd>Enter</kbd> bestätigen · <kbd>Esc</kbd> zurück</p>
+        <p class="hint kbd-only">Pfeiltasten wählen · <kbd>Enter</kbd> bestätigen · <kbd>Esc</kbd> zurück</p>
       </section>
 
       <!-- Sicherheitsabfrage -->
@@ -154,6 +163,21 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <!-- Touch-Steuerung (nur auf Touch-Geräten, während einer Runde) -->
+    <div class="touch-controls" id="touch-controls" hidden>
+      <div class="dpad p1" id="dpad-p1" data-pad="0" aria-hidden="true">
+        <span class="up">▲</span><span class="left">◀</span><span class="right">▶</span><span class="down">▼</span>
+      </div>
+      <div class="touch-bar">
+        <button type="button" id="btn-touch-pause" aria-label="Pause">⏸</button>
+        <button type="button" id="btn-touch-menu" hidden>Menü</button>
+        <button type="button" id="btn-touch-dpad" aria-pressed="false">Steuerkreuz</button>
+      </div>
+      <div class="dpad p2" id="dpad-p2" data-pad="1" aria-hidden="true">
+        <span class="up">▲</span><span class="left">◀</span><span class="right">▶</span><span class="down">▼</span>
+      </div>
     </div>
   </main>
 

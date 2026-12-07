@@ -254,8 +254,8 @@ button.danger:focus-visible { background: #3a1a20; border-color: #ff5d5d; color:
 
 /* ---------- Ergebnis / Statistik ---------- */
 .overlay.scrollable { justify-content: flex-start; overflow-y: auto; gap: 12px; }
-.overlay.scrollable > :first-child { margin-top: auto; }
-.overlay.scrollable > :last-child { margin-bottom: auto; }
+/* Abstandshalter statt margin:auto am ersten/letzten Kind (das kann ausgeblendet sein) */
+.overlay.scrollable::before, .overlay.scrollable::after { content: ''; flex: 1 0 0; margin: -6px 0; }
 .stats-title { font-size: clamp(22px, 4vw, 32px); }
 
 .result-extra { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
@@ -347,7 +347,9 @@ button.danger:focus-visible { background: #3a1a20; border-color: #ff5d5d; color:
 :fullscreen .hud-score { font-size: 26px; }
 
 @media (max-width: 520px) {
-  .hud { padding: 8px 10px; }
+  .hud { padding: 8px 10px; gap: 6px; }
+  .hud-player { flex-wrap: wrap; gap: 0 6px; }
+  .hud-pips { letter-spacing: 1px; }
   .hud-points { font-size: 18px; }
   .hud-name { font-size: 12px; }
 }
@@ -440,3 +442,130 @@ button.danger:focus-visible { background: #3a1a20; border-color: #ff5d5d; color:
 .menu-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* display: flex darf das hidden-Attribut nicht aushebeln */
 .menu-buttons[hidden], .menu-buttons button[hidden], .join-row[hidden] { display: none; }
+
+/* ---------- Smartphone / Touch ---------- */
+/* html.touch wird in game.js gesetzt (grober Zeiger oder erste Berührung) */
+.touch-only { display: none; }
+html.touch .touch-only { display: flex; }
+html.touch .kbd-only,
+html.touch .menu-buttons kbd,
+html.touch .control-card .keys { display: none; }
+html.touch .menu-buttons button { justify-content: center; }
+html.touch body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* Während einer Runde: kein Scrollen, Zoomen oder Markieren beim Wischen */
+html.in-game, html.in-game body {
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.touch-controls {
+  --pad: clamp(132px, 40vw, 190px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* zu zweit: zwei Steuerkreuze + Leiste müssen nebeneinander passen */
+.touch-controls:not(.single) { --pad: clamp(104px, calc((100vw - 140px) / 2), 190px); gap: 4px; }
+.touch-controls:not(.single) .touch-bar button { padding: 8px 8px; font-size: 13px; }
+.touch-controls[hidden] { display: none; }
+.touch-controls .dpad.p1 { justify-self: start; }
+.touch-controls .dpad.p2 { justify-self: end; }
+/* Einzelspieler / online: ein Steuerkreuz mittig, Leiste daneben */
+.touch-controls.single .dpad.p1 { grid-column: 2; grid-row: 1; }
+.touch-controls.single .touch-bar { grid-column: 1; grid-row: 1; justify-self: start; }
+.touch-controls.single .dpad.p2 { display: none; }
+.touch-controls:not(.with-pad) .dpad { display: none; }
+.touch-controls:not(.with-pad) { grid-template-columns: 1fr; justify-items: center; }
+.touch-controls:not(.with-pad) .touch-bar { grid-column: 1; justify-self: center; flex-direction: row; }
+
+.touch-bar { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.touch-bar button {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  background: #1c2533;
+  border: 1px solid #2c3a50;
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.touch-bar button[hidden] { display: none; }
+.touch-bar button[aria-pressed="true"] { border-color: var(--p1); color: var(--p1); }
+
+.dpad {
+  position: relative;
+  width: var(--pad);
+  height: var(--pad);
+  border-radius: 50%;
+  background: radial-gradient(circle, #1a2230 0 30%, #141b27 31%);
+  border: 1px solid #2c3a50;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dpad.p1 { --pc: var(--p1); }
+.dpad.p2 { --pc: var(--p2); }
+.dpad span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 34%;
+  height: 34%;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: calc(var(--pad) * 0.12);
+  background: #1f2938;
+  border: 1px solid #2f3e55;
+  pointer-events: none;
+  transition: background .06s, color .06s;
+}
+.dpad .up    { left: 33%; top: 2%; }
+.dpad .down  { left: 33%; bottom: 2%; }
+.dpad .left  { top: 33%; left: 2%; }
+.dpad .right { top: 33%; right: 2%; }
+.dpad span.on { background: var(--pc); color: #0c1017; border-color: var(--pc); }
+
+/* Handy quer: Steuerkreuze an die Bildschirmränder neben das Spielfeld */
+@media (orientation: landscape) and (max-height: 540px) {
+  .touch-controls {
+    --pad: clamp(110px, 34vh, 170px);
+    position: fixed;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+    padding: 0;
+  }
+  .touch-controls > * { pointer-events: auto; }
+  .touch-controls .dpad { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); }
+  .touch-controls .dpad.p1 { left: max(14px, env(safe-area-inset-left)); }
+  .touch-controls .dpad.p2 { right: max(14px, env(safe-area-inset-right)); }
+  .touch-controls.single .dpad.p1 { left: auto; right: max(14px, env(safe-area-inset-right)); }
+  .touch-controls .touch-bar { position: fixed; top: 10px; left: max(10px, env(safe-area-inset-left)); flex-direction: column; }
+  .touch-bar button { padding: 6px 10px; min-height: 36px; font-size: 13px; }
+}
+
+/* Kleine Bildschirme: Menüs & Ergebnisse als ganzer Bildschirm statt im (zu kleinen) Spielfeld */
+@media (max-width: 700px), (max-height: 540px) {
+  body { padding: 8px; padding-top: max(8px, env(safe-area-inset-top)); }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border-radius: 0;
+    background: rgba(8, 11, 17, .97);
+    justify-content: flex-start;
+    overflow-y: auto;
+    gap: 14px;
+    padding: max(16px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+  }
+  .overlay::before, .overlay::after { content: ''; flex: 1 0 0; margin: -7px 0; }
+  .overlay.confirm { z-index: 30; }
+  .menu-buttons button { padding: 11px 16px; font-size: 16px; }
+}
