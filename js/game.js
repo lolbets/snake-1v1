@@ -277,9 +277,13 @@
     }
   }
 
-  /** Normales Futter (evtl. Speed-Futter) oder im Crazymodus ein zufälliger Gegenstand. */
+  /**
+   * Normales Futter (evtl. Speed-Futter). Im Crazymodus ist ein Teil davon ein zufälliger
+   * Gegenstand, der Rest normales Futter (ohne Speed-Futter, Speed gibt es dort als Gegenstand).
+   */
   function makeFood(cell) {
     if (!game.crazy) return { ...cell, boost: Math.random() < C.boost.chance };
+    if (Math.random() >= C.crazy.itemChance) return { ...cell };
     const items = C.crazy.items;
     const pool = Object.keys(items).filter((k) => game.mode >= 2 || C.crazy.solo.includes(k));
     let r = Math.random() * pool.reduce((sum, k) => sum + items[k].weight, 0);
@@ -2507,7 +2511,7 @@
       'Kopf an Kopf frisst die längere Schlange die kürzere. ' +
       `Blaues Futter mit Blitz macht dich ${C.boost.durationMs / 1000} Sekunden doppelt so schnell.<br>` +
       `${isTouch ? '' : `${kbd(s.wrap)} `}Modus „Ohne Wände“: Am Rand kommst du auf der anderen Seite wieder heraus.<br>` +
-      `${isTouch ? '' : `${kbd(s.crazy)} `}Crazymodus: Statt Futter liegen Gegenstände herum – ⚡ Speed, ` +
+      `${isTouch ? '' : `${kbd(s.crazy)} `}Crazymodus: ${Math.round(C.crazy.itemChance * 100)} % des Futters sind Gegenstände – ⚡ Speed, ` +
       '💥 Blendgranate, 💣 Bombe (trennt Körperteile ab), ❄️ Eis (friert die anderen ein), 🛡️ Schild.<br>' +
       'Online mit 2–4 Spielern, ab 3 auf der doppelt so großen Map: Wer als Letzter übrig ist, gewinnt die Runde.' +
       (C.singlePlayer.allowArrowKeys && !isTouch ? '<br>Im Einzelspieler gehen WASD und Pfeiltasten.' : '');

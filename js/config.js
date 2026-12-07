@@ -101,12 +101,14 @@ window.CONFIG = {
   },
 
   /*
-   * Crazymodus: Statt Futter liegen Gegenstände mit Spezialfähigkeit auf dem Feld.
+   * Crazymodus: Neben normalem Futter liegen Gegenstände mit Spezialfähigkeit auf dem Feld.
    * Sie zählen wie Futter (Punkt + ein Feld länger) und lösen zusätzlich ihren Effekt aus.
+   * itemChance: Anteil der Gegenstände, der Rest ist normales Futter.
    * weight: wie oft der Gegenstand im Vergleich zu den anderen erscheint.
    * Im Einzelspieler gibt es keine Gegner: Dort erscheinen nur die Gegenstände aus solo.
    */
   crazy: {
+    itemChance: 0.2,
     items: {
       speed:  { weight: 1, name: 'Speed' },        // doppelt so schnell
       flash:  { weight: 1, name: 'Blendgranate' }, // alle anderen sehen kurz nichts

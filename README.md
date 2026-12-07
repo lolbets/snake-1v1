@@ -48,7 +48,7 @@ Im Menü schaltet `5` (oder der Button „Modus“) zwischen **Klassisch** und *
 
 ## Crazymodus
 
-Im Menü schaltet `6` (oder der Button „Crazymodus“) den Crazymodus an oder aus. Er lässt sich mit „Ohne Wände“ kombinieren, gilt für alle Modi und wird gespeichert; online gilt die Einstellung des Hosts. Statt Futter liegen Gegenstände auf dem Feld. Sie zählen wie Futter (Punkt + ein Feld länger) und lösen zusätzlich ihre Fähigkeit aus:
+Im Menü schaltet `6` (oder der Button „Crazymodus“) den Crazymodus an oder aus. Er lässt sich mit „Ohne Wände“ kombinieren, gilt für alle Modi und wird gespeichert; online gilt die Einstellung des Hosts. Dann sind 20 % des Futters Gegenstände, der Rest ist normales Futter (Speed gibt es dort nur als Gegenstand, nicht als blaues Futter). Gegenstände zählen wie Futter (Punkt + ein Feld länger) und lösen zusätzlich ihre Fähigkeit aus:
 
 | Gegenstand | Wirkung |
 |---|---|
@@ -58,7 +58,7 @@ Im Menü schaltet `6` (oder der Button „Crazymodus“) den Crazymodus an oder 
 | ❄️ Eis | Alle anderen frieren 2 Sekunden ein und bewegen sich nicht. |
 | 🛡️ Schild | 5 Sekunden unverwundbar: fährt durch Schlangen und den eigenen Körper, kommt an der Wand auf der anderen Seite heraus, Bomben, Eis und Blendgranaten wirken nicht, und niemand kann dich fressen. |
 
-Im Einzelspieler gibt es nur Speed, Bombe und Schild (Blendgranate und Eis bräuchten Gegner). Der Einzelspieler hat im Crazymodus eine eigene Top 10. Dauer, Radius und Häufigkeit der Gegenstände stehen in `CONFIG.crazy`.
+Im Einzelspieler gibt es nur Speed, Bombe und Schild (Blendgranate und Eis bräuchten Gegner). Der Einzelspieler hat im Crazymodus eine eigene Top 10. Anteil (`itemChance`), Dauer, Radius und Häufigkeit der Gegenstände stehen in `CONFIG.crazy`.
 
 ## Frontalzusammenstoß
 
